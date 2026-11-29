@@ -572,9 +572,11 @@ function REP_BuildUpdateList()
 
           if (showQuest) then
             if (not fg_sid_x_d.limit or (normCurrent < fg_sid_x_d.limit)) then               
-              local toDo = ceil(repToNext / fg_sid_x_d.rep)
+              -- Amount not known yet (learned or BtWQuests quest): shown as "?", once per turn-in.
+              local unknownRep = fg_sid_x_d.unknownRep or fg_sid_x_d.rep <= 0
+              local toDo = unknownRep and 1 or ceil(repToNext / fg_sid_x_d.rep)
 
-              if (fg_sid_x_d.limit) then
+              if (fg_sid_x_d.limit and not unknownRep) then
                 toDo = ceil((fg_sid_x_d.limit - normCurrent) / fg_sid_x_d.rep)
               end
 
@@ -582,7 +584,7 @@ function REP_BuildUpdateList()
               local FUL_I = REP.UpdateList[index]
               FUL_I.manualSource = fg_sid_x_d.manualSource
               FUL_I.type = REP_TXT.questShort
-              FUL_I.rep = string.format("%d", fg_sid_x_d.rep)
+              FUL_I.rep = unknownRep and "?" or string.format("%d", fg_sid_x_d.rep)
               FUL_I.index = index
               FUL_I.belongsTo = nil
               FUL_I.isShown = true
@@ -592,7 +594,7 @@ function REP_BuildUpdateList()
               FUL_I.tooltipHead = REP_TXT.questHead
 
               if (fg_sid_x_d.repeatable) then
-                FUL_I.times = math.ceil(toDo).."x"
+                FUL_I.times = unknownRep and "?" or math.ceil(toDo).."x"
                 FUL_I.tooltipTip = REP_TXT.questTip
               else
                 FUL_I.times = math.ceil(1).."x"
@@ -613,7 +615,7 @@ function REP_BuildUpdateList()
               FUL_I_TD[x], x = REP:Update_Tooltip(x, REP_TXT.reputation, FUL_I.rep)
               FUL_I_TD[x], x = REP:Update_Tooltip(x, REP_TXT.toDo, FUL_I.times)
 
-              if (not FUL_I.suppress) then
+              if (not FUL_I.suppress and not unknownRep) then
                 if (fg_sid_x_d.repeatable) then
                   sum = sum + fg_sid_x_d.rep
                   count = count + 1
@@ -671,7 +673,7 @@ function REP_BuildUpdateList()
                   FUL_I.lowlight = nil
                   FUL_I.name = FUL_I.name..REP.BAG_COLOUR.." ["..currentQuestTimesBag.."x]|r"
                   FUL_I.currentTimesBag = currentQuestTimesBag
-                  FUL_I.currentRepBag = currentQuestTimesBag * FUL_I.rep
+                  FUL_I.currentRepBag = currentQuestTimesBag * fg_sid_x_d.rep
                   REP.CurrentRepInBag = REP.CurrentRepInBag + FUL_I.currentRepBag
                   --FUL_I.name = FUL_I.originalName
                   FUL_I_TD[x], x = REP:Update_Tooltip(x, " ", " ")
@@ -686,7 +688,7 @@ function REP_BuildUpdateList()
                 if (currentQuestTimesBagBank > 0) then
                   FUL_I.name = FUL_I.name..REP.BAG_BANK_COLOUR.." ["..currentQuestTimesBagBank.."x]|r"
                   FUL_I.currentTimesBagBank = currentQuestTimesBagBank
-                  FUL_I.currentRepBagBank = currentQuestTimesBagBank * FUL_I.rep
+                  FUL_I.currentRepBagBank = currentQuestTimesBagBank * fg_sid_x_d.rep
                   FUL_I.highlight = true
                   FUL_I.name = FUL_I.originalName
                   FUL_I.lowlight = nil
@@ -725,7 +727,7 @@ function REP_BuildUpdateList()
                         FUL_I.highlight = true
                         FUL_I.name = FUL_I.name..REP.QUEST_COLOUR.." ("..REP_TXT.complete..")|r"
                         FUL_I.currentTimesQuest = 1
-                        FUL_I.currentRepQuest = FUL_I.rep
+                        FUL_I.currentRepQuest = fg_sid_x_d.rep
                         REP.CurrentRepInQuest = REP.CurrentRepInQuest + fg_sid_x_d.rep
                         FUL_I_TD[x], x = REP:Update_Tooltip(x, " ", " ")
                         FUL_I_TD[x], x = REP:Update_Tooltip(x, REP_TXT.questCompleted, " ")

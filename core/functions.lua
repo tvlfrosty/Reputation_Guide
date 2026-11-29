@@ -32,32 +32,34 @@ function ReputationGuide:About()
 end
 ---------------------------------------------------
 function ReputationGuide:Help()
+  local function Line(command, text)
+    ReputationGuide:Print(ReputationGuide.HELP_COLOUR..REP_TXT.usage..":|r /rep "..command..(text and (" "..ReputationGuide.HELP_COLOUR..text) or ""), true)
+  end
+  local options = ReputationGuide.AfterWoD and "{ missing | details | chat | paragon }" or "{ missing | details | chat }"
+  local sources = "{ mobs | quests | repeatable | pvpquests | instances | items | all }"
+
   ReputationGuide:Print(" ", true)
   ReputationGuide:Print(ReputationGuide.HELP_COLOUR..addonName..":|r "..REP_TXT.help, true)
-  ReputationGuide:Print(ReputationGuide.HELP_COLOUR..REP_TXT.usage..":|r /rep help "..ReputationGuide.HELP_COLOUR..REP_TXT.helphelp, true)
-  ReputationGuide:Print(ReputationGuide.HELP_COLOUR..REP_TXT.usage..":|r /rep about "..ReputationGuide.HELP_COLOUR..REP_TXT.helpabout, true)
-  ReputationGuide:Print(ReputationGuide.HELP_COLOUR..REP_TXT.usage..":|r /rep status "..ReputationGuide.HELP_COLOUR..REP_TXT.helpstatus, true)
-  
-  if ReputationGuide.AfterClassic then
-    ReputationGuide:Print(ReputationGuide.HELP_COLOUR..REP_TXT.usage..":|r /rep watch <factionID> "..ReputationGuide.HELP_COLOUR..REP_TXT.helpwatch, true)
-  end
 
-  ReputationGuide:Print(ReputationGuide.HELP_COLOUR..REP_TXT.usage..":|r /rep watchindex <factionIndex> "..ReputationGuide.HELP_COLOUR..REP_TXT.helpwatch, true)
-  ReputationGuide:Print(ReputationGuide.HELP_COLOUR..REP_TXT.usage..":|r /rep sync "..ReputationGuide.HELP_COLOUR..REP_TXT.helpsync, true)
-  ReputationGuide:Print(ReputationGuide.HELP_COLOUR..REP_TXT.usage..":|r /rep record [status | debug | clear] "..ReputationGuide.HELP_COLOUR..REP_TXT.helprecord, true)
-  ReputationGuide:Print(ReputationGuide.HELP_COLOUR..REP_TXT.usage..":|r /rep enable { mobs | quests | repeatable | pvpquests | instances | items | all }", true)
-  ReputationGuide:Print(ReputationGuide.HELP_COLOUR..REP_TXT.usage..":|r /rep disable { mobs | quests | repeatable | pvpquests | instances | items | all }", true)
-  ReputationGuide:Print(ReputationGuide.HELP_COLOUR..REP_TXT.usage..":|r /rep toggle { mobs | quests | repeatable | pvpquests | instances | items | all }", true)
+  -- Alphabetical, the newer commands after the original ones.
+  Line("about", REP_TXT.helpabout)
+  Line("disable "..sources)
+  Line("disable "..options)
+  Line("enable "..sources)
+  Line("enable "..options)
+  Line("help", REP_TXT.helphelp)
+  Line("status", REP_TXT.helpstatus)
+  Line("toggle "..sources)
+  Line("toggle "..options)
+  if ReputationGuide.AfterClassic then Line("watch <factionID>", REP_TXT.helpwatch) end
+  Line("watchindex <factionIndex>", REP_TXT.helpwatch)
 
-  if ReputationGuide.AfterWoD then
-    ReputationGuide:Print(ReputationGuide.HELP_COLOUR..REP_TXT.usage..":|r /rep enable { missing | details | chat | paragon }", true)
-    ReputationGuide:Print(ReputationGuide.HELP_COLOUR..REP_TXT.usage..":|r /rep disable { missing | details | chat | paragon }", true)
-    ReputationGuide:Print(ReputationGuide.HELP_COLOUR..REP_TXT.usage..":|r /rep toggle { missing | details | chat | paragon }" , true)
-  else
-    ReputationGuide:Print(ReputationGuide.HELP_COLOUR..REP_TXT.usage..":|r /rep enable { missing | details | chat }", true)
-    ReputationGuide:Print(ReputationGuide.HELP_COLOUR..REP_TXT.usage..":|r /rep disable { missing | details | chat }", true)
-    ReputationGuide:Print(ReputationGuide.HELP_COLOUR..REP_TXT.usage..":|r /rep toggle { missing | details | chat }" , true)
-  end
+  if ReputationGuide.IsRetail and ReputationGuide.PrintBtWQuestsStatus then Line("btwquests", REP_TXT.helpbtwquests) end
+  if ReputationGuide.IsRetail and ReputationGuide.ShowLearnedQuests then Line("learned [debug | clear]", REP_TXT.helplearned) end
+  Line("minimap", REP_TXT.helpminimap)
+  if not ReputationGuide.IsRetail then Line("questiedb [compare]", REP_TXT.helpquestiedb) end
+  Line("record [status | debug | clear]", REP_TXT.helprecord)
+  Line("sync", REP_TXT.helpsync)
 end
 ---------------------------------------------------
 function ReputationGuide:Status()
@@ -126,11 +128,6 @@ function ReputationGuide:PrintSlash(msg, msg1)
   ReputationGuide:Help()
 end
 ---------------------------------------------------
-function ReputationGuide:Debug(msg)
-  if not (msg) then return end
-  ReputationGuide:Print(msg)
-end
----------------------------------------------------
 function ReputationGuide:TableSize(info)
   local result = 0
   if info then
@@ -165,15 +162,6 @@ function ReputationGuide:RGBToColour_perc(a, r, g, b)
   return string.format("|c%02X%02X%02X%02X", a*255, r*255, g*255, b*255)
 end
 ---------------------------------------------------
-function ReputationGuide:has_value(tab, val)
-  for index, value in ipairs(tab) do
-    if value == val then
-      return true
-    end
-  end
-
-  return false
-end
 ---------------------------------------------------
 function ReputationGuide:TableSort(a, b)
   return a.rep > b.rep

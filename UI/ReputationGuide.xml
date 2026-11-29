@@ -141,37 +141,6 @@
 		</Scripts>
 	</Button>
 
-  <!-- Template for a single option "box" containing a checkbox (lifted off Auctionator) -->
-	<Frame name="REP_SingleOptionTemplate" virtual="true">
-		<Size y="40" />
-		<Anchors>
-			<Anchor point="LEFT" ><Offset x="20"/></Anchor>
-			<Anchor point="RIGHT"><Offset x="-20"/></Anchor>
-		</Anchors>
-
-		<Scripts>
-			<OnEnter>REP_ShowHelpToolTip(self, self:GetName())</OnEnter>
-			<OnLeave>GameTooltip:Hide()</OnLeave>
-		</Scripts>
-
-		<Frames>
-			<CheckButton name="$parentCB" inherits="UICheckButtonTemplate">
-				<Anchors><Anchor point="TOPLEFT"><Offset x="0" y="0"/></Anchor></Anchors>
-				<Layers>
-					<Layer level="BACKGROUND">
-						<FontString name="$parentText" inherits="GameFontHighlight">
-							<Anchors><Anchor point="LEFT" relativePoint="RIGHT" relativeTo="$parent"><Offset x="8" y="1"/></Anchor></Anchors>
-						</FontString>
-					</Layer>
-				</Layers>
-				<Scripts>
-					<OnEnter>REP_ShowHelpToolTip(self, self:GetName())</OnEnter>
-					<OnLeave>GameTooltip:Hide()</OnLeave>
-				</Scripts>
-			</CheckButton>
-		</Frames>
-	</Frame>
-
   <!-- =========================================
     Remaining UI elements
   ========================================== -->
@@ -211,12 +180,4 @@
 		</Scripts>
 	</CheckButton>
 
-  <FontString name="REP_OptionText" inherits="GameFontNormal" justifyH="RIGHT" virtual="true">
-		<Color r="0.68" g="0.80" b="1"/>
-		<Size x="250" y="25"/>
-		<Scripts>
-			<OnEnter>REP_ShowHelpToolTip(self, self:GetName())</OnEnter>
-			<OnLeave>GameTooltip:Hide()</OnLeave>
-		</Scripts>
-	</FontString>
 </Ui>

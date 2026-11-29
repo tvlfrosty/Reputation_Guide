@@ -65,10 +65,15 @@ function REP:RegisterQuestNameLists(lists)
   end
 end
 
+-- The generated quest files (data/quests) are marked, so QuestieDB (when installed) can replace them at runtime.
+function REP:BeginGeneratedQuests() REP.RegisteringGeneratedQuests = true end
+function REP:EndGeneratedQuests() REP.RegisteringGeneratedQuests = nil end
+
 function REP:RegisterFaction(factionID, sources, group)
   for _, source in ipairs(sources) do
     source.factionID = factionID
     source.group = group
+    if REP.RegisteringGeneratedQuests then source.generated = true end
     table.insert(REP.SourceRecords, source)
 
     if source.kind == "quest" and source.id and source.name then
@@ -81,8 +86,25 @@ end
 -- Texts and names
 ---------------------------
 -- Texts of the data are locale keys: REP_TXT.sources[key] (or REP_TXT[key] for older texts).
+-- Faction names from the game, so texts show the same name as the reputation frame.
+local function FactionName(factionID)
+  local data = REP.GetFactionDataByID and REP:GetFactionDataByID(factionID)
+  local name = type(data) == "table" and data.name or nil
+  if type(name) == "string" and name ~= "" then return name end
+end
+
 function REP:GetSourceText(key)
   if not key then return end
+
+  local template = REP.SourceTextTemplates and REP.SourceTextTemplates[key]
+  local text = template and REP_TXT.sourceTemplates and REP_TXT.sourceTemplates[template[1]]
+  if text then
+    local name = FactionName(template[2]) or template[4]
+    text = text:gsub("{name}", function() return name end)
+    if template[3] then text = text:gsub("{n}", tostring(template[3])) end
+    return text
+  end
+
   return (REP_TXT.sources and REP_TXT.sources[key]) or REP_TXT[key]
 end
 
@@ -309,6 +331,7 @@ end
 function REP:ReindexSources()
   IndexSources()
   if REP.RefreshSourcesList then REP:RefreshSourcesList() end
+  if REP.FireAPIEvent then REP:FireAPIEvent("SourcesUpdated") end
 end
 
 function REP_InitEnFactionGains(guildName, guildCapBase)
@@ -363,6 +386,7 @@ local function BuildEntry(source, standing, factor)
     if source.repeatable == nil then entry.repeatable = true else entry.repeatable = source.repeatable end
     entry.questID = source.id
     entry.alsoIDs = source.alsoIDs
+    entry.unknownRep = source.unknownRep
     if source.pvp == nil then entry.isPvp = false else entry.isPvp = source.pvp end
     entry.items = CopyTable(source.items)
     entry.profession = source.profession and REP[PROFESSIONS[source.profession]]
@@ -414,7 +438,7 @@ function REP:GetStandingSources(factionID, standing)
       hasName = (source.id or source.name or source.code or source.npc or REP:GetSourceText(source.text)) ~= nil
     end
 
-    if hasName and type(source.rep) == "number" and IsValidRange(source) and standing >= source.from and standing <= source.to then
+    if hasName and not source.tooltipOnly and type(source.rep) == "number" and IsValidRange(source) and standing >= source.from and standing <= source.to then
       result = result or {}
       local key = LIST_KEYS[source.kind]
       local list = result[key]

@@ -11,31 +11,6 @@ REPT.Settings = {}
 
 local REPSettings = REPT.Settings
 
-REPSettings.Objects = {}
-
-local function Mixin(o, mixin)
-	for k,v in pairs(mixin) do
-		o[k] = v;
-	end
-	return o;
-end
-
-local REPSettingsObjectMixin, REPSettingsPanelMixin;
-REPSettingsObjectMixin = {
-  RegisterObject = function(self, o)
-		local objects = self.Objects
-		if not objects then
-			objects = {}
-			self.Objects = objects;
-		end
-		tinsert(objects, o);
-	end
-}
-
-REPSettingsPanelMixin = {}
-
-Mixin(REPSettingsPanelMixin, REPSettingsObjectMixin);
-Mixin(REPSettings, REPSettingsPanelMixin);
 
 -- Utility: get container width depending on API
 local function GetOptionsContainerWidth()
@@ -438,13 +413,26 @@ function ReputationGuide:RenderAddonSettingsFrame()
   local showSyncMessages = checkbox("ShowSyncMessagesBox", REP_TXT.showSyncMessages, REP_TXT.showSyncMessagesTip, REP_OptionsGeneralTab, function(_, checked) REP_Data.Global.ShowSyncMessages = checked end)
   showSyncMessages:SetPoint("TOPLEFT", showAllFactionsGains, "BOTTOMLEFT", 0, 0)
 
+  local showMinimapButton = checkbox("ShowMinimapButtonBox", REP_TXT.minimapButton, REP_TXT.minimapButtonTip, REP_OptionsGeneralTab, function(_, checked) ReputationGuide:SetMinimapButtonShown(checked) end)
+  showMinimapButton:SetPoint("TOPLEFT", showSyncMessages, "BOTTOMLEFT", 0, 0)
+
+  local showMinimapCompletion = checkbox("ShowMinimapCompletionBox", REP_TXT.minimapShowCompletion, REP_TXT.minimapShowCompletionTip, REP_OptionsGeneralTab, function(_, checked) REP_Data.Global.MinimapShowCompletion = checked end)
+  showMinimapCompletion:SetPoint("TOPLEFT", showMinimapButton, "BOTTOMLEFT", 20, 0)
+
+  local showQuestTooltips = checkbox("ShowQuestTooltipsBox", REP_TXT.questTooltips, REP_TXT.questTooltipsTip, REP_OptionsGeneralTab, function(_, checked) REP_Data.Global.ShowQuestTooltips = checked end)
+  showQuestTooltips:SetPoint("TOPLEFT", showMinimapCompletion, "BOTTOMLEFT", -20, 0)
+  local showMobTooltips = checkbox("ShowMobTooltipsBox", REP_TXT.mobTooltips, REP_TXT.mobTooltipsTip, REP_OptionsGeneralTab, function(_, checked) REP_Data.Global.ShowMobTooltips = checked end)
+  showMobTooltips:SetPoint("TOPLEFT", showQuestTooltips, "BOTTOMLEFT", 0, 0)
+  local showItemTooltips = checkbox("ShowItemTooltipsBox", REP_TXT.itemTooltips, REP_TXT.itemTooltipsTip, REP_OptionsGeneralTab, function(_, checked) REP_Data.Global.ShowItemTooltips = checked end)
+  showItemTooltips:SetPoint("TOPLEFT", showMobTooltips, "BOTTOMLEFT", 0, 0)
+
   if ReputationGuide.AfterCata then
-    showBonusGainsInChat:SetPoint("TOPLEFT", showSyncMessages, "BOTTOMLEFT", 0, 0)
+    showBonusGainsInChat:SetPoint("TOPLEFT", showItemTooltips, "BOTTOMLEFT", 0, 0)
     buffsDivider:SetStartPoint("BOTTOMLEFT", showBonusGainsInChat, 0, -16)
     buffsDivider:SetEndPoint("BOTTOMRIGHT", showBonusGainsInChat, 400, -16)
   else
-    buffsDivider:SetStartPoint("BOTTOMLEFT", showSyncMessages, 0, -16)
-    buffsDivider:SetEndPoint("BOTTOMRIGHT", showSyncMessages, 400, -16)
+    buffsDivider:SetStartPoint("BOTTOMLEFT", showItemTooltips, 0, -16)
+    buffsDivider:SetEndPoint("BOTTOMRIGHT", showItemTooltips, 400, -16)
   end
 
   wickermanRepBuff:SetPoint("TOPLEFT", buffSubTitle, "BOTTOMLEFT", -5, -16)
@@ -529,6 +517,37 @@ function ReputationGuide:RenderAddonSettingsFrame()
   end)
   expandByDefault:SetPoint("TOPLEFT", showStatistics, "BOTTOMLEFT", 0, 0)
 
+  local rewardsUsableOnly, rewardsHideOwned
+  local function UpdateRewardFilterBoxes()
+    local enabled = REP_Data.Global.ShowDetailTabs ~= false
+    for _, box in ipairs({ rewardsUsableOnly, rewardsHideOwned }) do
+      box:SetEnabled(enabled)
+      if enabled then box.label:SetTextColor(1, 1, 1) else box.label:SetTextColor(0.5, 0.5, 0.5) end
+    end
+  end
+  local function RefreshRewards()
+    if REP_DetailPanel and REP_DetailPanel.detailTab == "rewards" and REP_DetailPanel.RefreshRewards then REP_DetailPanel:RefreshRewards() end
+  end
+
+  local showTabs = checkbox("ShowDetailTabsBox", REP_TXT.settings.showDetailTabs, REP_TXT.settings.info.showDetailTabs, REP_OptionsDetailsTab, function(_, checked)
+    REP_Data.Global.ShowDetailTabs = checked
+    UpdateRewardFilterBoxes()
+    ApplyDetailOptions()
+  end)
+  showTabs:SetPoint("TOPLEFT", expandByDefault, "BOTTOMLEFT", 0, 0)
+
+  rewardsUsableOnly = checkbox("RewardsUsableOnlyBox", REP_TXT.settings.rewardsUsableOnly, REP_TXT.settings.info.rewardsUsableOnly, REP_OptionsDetailsTab, function(_, checked)
+    REP_Data.Global.RewardsUsableOnly = checked
+    RefreshRewards()
+  end)
+  rewardsUsableOnly:SetPoint("TOPLEFT", showTabs, "BOTTOMLEFT", 20, 0)
+
+  rewardsHideOwned = checkbox("RewardsHideOwnedBox", REP_TXT.settings.rewardsHideOwned, REP_TXT.settings.info.rewardsHideOwned, REP_OptionsDetailsTab, function(_, checked)
+    REP_Data.Global.RewardsHideOwned = checked
+    RefreshRewards()
+  end)
+  rewardsHideOwned:SetPoint("TOPLEFT", rewardsUsableOnly, "BOTTOMLEFT", 0, 0)
+
   local fontSize = selector(REP_TXT.settings.listFontSize, REP_TXT.settings.info.listFontSize, REP_OptionsDetailsTab, {
     { value = "small", text = REP_TXT.settings.fontSmall },
     { value = "normal", text = REP_TXT.settings.fontNormal },
@@ -537,7 +556,7 @@ function ReputationGuide:RenderAddonSettingsFrame()
     REP_Data.Global.DetailListFontSize = value
     ApplyDetailOptions()
   end)
-  fontSize:SetPoint("TOPLEFT", expandByDefault, "BOTTOMLEFT", 0, -8)
+  fontSize:SetPoint("TOPLEFT", rewardsHideOwned, "BOTTOMLEFT", -20, -8)
 
   local transparency = slider(REP_TXT.settings.backgroundAlpha, REP_TXT.settings.info.backgroundAlpha, REP_OptionsDetailsTab, 20, 100, 5, function(value) return value.."%" end, function(value)
     REP_Data.Global.DetailBackgroundAlpha = value / 100
@@ -556,6 +575,10 @@ function ReputationGuide:RenderAddonSettingsFrame()
     showDescription:SetChecked(REP_Data.Global.ShowDetailDescription ~= false)
     showStatistics:SetChecked(REP_Data.Global.ShowDetailStatistics ~= false)
     expandByDefault:SetChecked(REP_Data.Global.ExpandSourcesByDefault and true or false)
+    showTabs:SetChecked(REP_Data.Global.ShowDetailTabs ~= false)
+    rewardsUsableOnly:SetChecked(REP_Data.Global.RewardsUsableOnly and true or false)
+    rewardsHideOwned:SetChecked(REP_Data.Global.RewardsHideOwned and true or false)
+    UpdateRewardFilterBoxes()
     fontSize:Refresh()
     transparency:SetValue(math.floor((tonumber(REP_Data.Global.DetailBackgroundAlpha) or 1) * 100 + 0.5))
     gainToChat:SetChecked(REP_Data.Global.WriteChatMessage)
@@ -564,6 +587,11 @@ function ReputationGuide:RenderAddonSettingsFrame()
     silentSwitch:SetChecked(REP_Data.Global.SilentSwitch)
     showAllFactionsGains:SetChecked(REP_Data.Global.ShowAllFactionsGains)
     showSyncMessages:SetChecked(REP_Data.Global.ShowSyncMessages ~= false)
+    showMinimapButton:SetChecked(ReputationGuide:IsMinimapButtonShown())
+    showMinimapCompletion:SetChecked(REP_Data.Global.MinimapShowCompletion ~= false)
+    showQuestTooltips:SetChecked(REP_Data.Global.ShowQuestTooltips ~= false)
+    showMobTooltips:SetChecked(REP_Data.Global.ShowMobTooltips ~= false)
+    showItemTooltips:SetChecked(REP_Data.Global.ShowItemTooltips ~= false)
 
     wickermanRepBuff:SetChecked(REP_Data.Global.WickermanRepBuff)
 

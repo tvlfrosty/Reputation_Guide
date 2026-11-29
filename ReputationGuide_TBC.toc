@@ -17,6 +17,7 @@
 ## Notes: ReputationGuide helps you manage your reputations.
 ## Version: 2.0.0-release
 ## Interface: 20504, 20505, 20506
+## OptionalDeps: QuestieDB
 ## X-Curse-Project-ID: 657534
 ## SavedVariables: REP_Data
 ## SavedVariablesPerCharacter: REP_Suppressed
@@ -30,6 +31,7 @@ locales/locale.xml
 data/zones.lua
 data/mapping.lua
 data/registry.lua
+data/sourcetexts.lua
 data/factions/classic.lua
 data/factions/tbc.lua
 data/quests/tbc.lua
@@ -46,6 +48,10 @@ core/chat.lua
 core/commands.lua
 core/verify.lua
 core/record.lua
+core/minimap.lua
+core/tooltips.lua
+core/questiedb.lua
+core/api.lua
 core/settings.lua
 core/addons.lua
 
@@ -57,4 +63,5 @@ UI/ReputationGuide.xml
 UI/ReputationGuideSkin.lua
 UI/ReputationGuideDetailFrame.lua
 UI/ReputationGuideDetailPanel.lua
+UI/ReputationGuideRewards.lua
 UI/ReputationGuideManualEntry.lua

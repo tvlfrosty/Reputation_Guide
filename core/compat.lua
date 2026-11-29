@@ -198,6 +198,7 @@ end
 function REP:SetSortByStanding(enabled)
   local profile = GetCharacterProfile()
   if profile then profile.SortByStanding = enabled and true or false end
+  if REP.UpdateMinimapButton then REP:UpdateMinimapButton() end
 end
 
 function REP:GetCharacterProfile() return GetCharacterProfile() end

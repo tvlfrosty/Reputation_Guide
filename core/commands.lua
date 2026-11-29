@@ -275,6 +275,17 @@ function REP_SlashHandler(msg)
         REP:ListFactionsWithoutSources()
       elseif (wordsLower[0] == "sync") then
         REP:StartManualFactionSync()
+      elseif (wordsLower[0] == "questiedb") then
+        if wordsLower[1] == "compare" then REP:CompareQuestieDB() else REP:PrintQuestieDBStatus() end
+      elseif (wordsLower[0] == "btwquests" and REP.PrintBtWQuestsStatus) then
+        REP:PrintBtWQuestsStatus()
+      elseif (wordsLower[0] == "learned" and REP.ShowLearnedQuests) then
+        if wordsLower[1] == "debug" then REP:ShowLearnedQuests()
+        elseif wordsLower[1] == "clear" then REP:ClearLearnedQuests()
+        else REP:PrintLearnedQuests() end
+      elseif (wordsLower[0] == "minimap") then
+        REP:SetMinimapButtonShown(not REP:IsMinimapButtonShown())
+        REP_OnShowOptionFrame()
       elseif (wordsLower[0] == "record") then
         if wordsLower[1] == "status" then REP:PrintRecordedSources()
         elseif wordsLower[1] == "debug" then REP:ShowRecordedSourcesExport()
