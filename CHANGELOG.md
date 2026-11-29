@@ -1,6 +1,6 @@
 # ReputationGuide
 
-## Unreleased
+## [2.1.0-release](https://github.com/tvlfrosty/Reputation_Guide/tree/2.1.0-release) (2026-11-29)
 
 ### New
 - Reputation sources for the Midnight renown factions (Silvermoon Court, Amani Tribe, Hara'ti, The Singularity): zone event weekly quests, rares, lore objects, high points, the weekly dungeon quest in Silvermoon City, Contracts and the Aqir Research Token; the Silvermoon Court sub-factions (Fortify the Runestones, Saltheril's Favor quests) and Zul'jarra's Forces.
