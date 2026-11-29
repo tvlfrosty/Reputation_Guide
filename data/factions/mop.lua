@@ -263,6 +263,14 @@ REP:RegisterFaction(1302, { -- The Anglers
   Item{ from = 1, to = 8, rep = 300, items = {[143946] = 1}, since = "legion" },
 })
 
+REP:RegisterFaction(1357, { -- Nomi (Cooking School Bell, Halfhill): one lesson daily per friendship level
+  Quest{ from = 1, to = 8, id = 31332, rep = 1000, since = "mop" }, -- Lesson 1: Sliced Peaches QuestID: 31332
+  Quest{ from = 1, to = 8, id = 31333, rep = 1000, since = "mop" }, -- Lesson 2: Instant Noodles QuestID: 31333
+  Quest{ from = 1, to = 8, id = 31334, rep = 1000, since = "mop" }, -- Lesson 3: Toasted Fish Jerky QuestID: 31334
+  Quest{ from = 1, to = 8, id = 31335, rep = 1000, since = "mop" }, -- Lesson 4: Dried Needle Mushrooms QuestID: 31335
+  Quest{ from = 1, to = 8, id = 31336, rep = 1000, since = "mop" }, -- Lesson 5: Pounded Rice Cake QuestID: 31336
+})
+
 REP:RegisterFaction(1358, { -- Nat Pagle
   Quest{ from = 1, to = 8, id = 36804, rep = 350, items = {[116820] = 1}, since = "wod" },
   Quest{ from = 1, to = 8, id = 39283, rep = 350, items = {[127994] = 1}, since = "wod" },

@@ -718,6 +718,13 @@ function ReputationGuide:SetZoneIdsBasedOnExpansion()
     zone.Azj_Kahet = 2255
     zone.Undermine = 2346
     zone.K_aresh = 2371
+    ---------------------------
+    -- Midnight zones --
+    ---------------------------
+    zone.Eversong_Woods_Midnight = 2395
+    zone.Zul_Aman = 2437
+    zone.Harandar = 2413
+    zone.Voidstorm = 2405
   end
 
   ReputationGuide.zone = zone

@@ -18,6 +18,7 @@
 ## Version: 2.0.0-release
 ## Interface: 110207, 120000, 120001, 120005, 120100, 120105, 120107
 ## X-Curse-Project-ID: 657534
+## OptionalDeps: BtWQuests
 ## SavedVariables: REP_Data
 ## SavedVariablesPerCharacter: REP_Suppressed
 ## X-Discord: https://discord.gg/3zh4EFptta
@@ -30,6 +31,7 @@ locales/locale.xml
 data/zones.lua
 data/mapping.lua
 data/registry.lua
+data/sourcetexts.lua
 data/factions/classic.lua
 data/factions/tbc.lua
 data/factions/wotlk.lua
@@ -41,6 +43,7 @@ data/factions/bfa.lua
 data/factions/shadowlands.lua
 data/factions/dragonflight.lua
 data/factions/thewarwithin.lua
+data/factions/midnight.lua
 data/factions/guild.lua
 data/sources.lua
 
@@ -55,6 +58,11 @@ core/chat.lua
 core/commands.lua
 core/verify.lua
 core/record.lua
+core/minimap.lua
+core/tooltips.lua
+core/questiedb.lua
+core/retailquests.lua
+core/api.lua
 core/settings.lua
 core/addons.lua
 
@@ -66,5 +74,6 @@ UI/ReputationGuideDetailPanel.xml
 UI/ReputationGuideSkin.lua
 UI/ReputationGuideDetailFrame.lua
 UI/ReputationGuideDetailPanel.lua
+UI/ReputationGuideRewards.lua
 UI/ReputationGuideSortedList.lua
 UI/ReputationGuideManualEntry.lua

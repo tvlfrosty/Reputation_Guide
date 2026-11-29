@@ -21,7 +21,6 @@ local PADDING = 16
 -- Font size of the sources list (setting): offset to the list font and the row height.
 local LIST_FONT_SIZES = { small = { offset = -2, rowHeight = 14 }, normal = { offset = 0, rowHeight = 16 }, large = { offset = 2, rowHeight = 19 } }
 local LIST_FONT_REGIONS = { "Label", "Times", "Name", "Rep", "ItemTimes", "ItemName", "TotalTimes" }
-local STAT_ROW_HEIGHT = 15
 
 local function FormatNumber(value)
   if type(value) ~= "number" then return tostring(value or "") end
@@ -451,6 +450,17 @@ function REP:CreateDetailPanel()
   end, REPUTATION_SHOW_AS_XP)
   frame.WatchCheckbox:SetPoint("LEFT", frame.InactiveCheckbox, "RIGHT", 130, 0)
 
+  frame.MinimapCheckbox = CreateCheckbox(frame, REP_TXT.showOnMinimapButton, function(_, checked)
+    REP:SetMinimapFaction(frame.factionID, checked)
+  end, REP_TXT.showOnMinimapButtonTip)
+  frame.MinimapCheckbox:SetPoint("LEFT", frame.WatchCheckbox, "RIGHT", 130, 0)
+
+  -- Favourites: at the top of the list of the addon (retail and Forever, where that list exists).
+  frame.FavouriteCheckbox = CreateCheckbox(frame, REP_TXT.favouriteFaction, function(_, checked)
+    if REP.SetFavouriteFaction then REP:SetFavouriteFaction(frame.factionID, checked) end
+  end, REP_TXT.favouriteFactionTip)
+  frame.FavouriteCheckbox:SetPoint("LEFT", frame.MinimapCheckbox, "RIGHT", 130, 0)
+
   -- The checkboxes flow from left to right and continue on the next row when the panel is too narrow,
   -- the frame below them (CheckRowsEnd) marks the bottom of the last row.
   frame.CheckRowsEnd = CreateFrame("Frame", nil, frame)
@@ -462,7 +472,10 @@ function REP:CreateDetailPanel()
     if available <= 0 then return end
 
     local CHECK_WIDTH, LABEL_GAP, SPACING, ROW_STEP = 22, 2, 16, 22
-    local checks = { self.AtWarCheckbox, self.InactiveCheckbox, self.WatchCheckbox }
+    local checks = { self.AtWarCheckbox, self.InactiveCheckbox, self.WatchCheckbox, self.MinimapCheckbox }
+    local canFavourite = REP.SetFavouriteFaction ~= nil
+    self.FavouriteCheckbox:SetShown(canFavourite and true or false)
+    if canFavourite then checks[#checks + 1] = self.FavouriteCheckbox end
     local x, row = 0, 0
 
     for i, check in ipairs(checks) do
@@ -513,10 +526,46 @@ function REP:CreateDetailPanel()
     divider:SetPoint("RIGHT", self, "RIGHT", -padding, 0)
   end
 
+  -- Anchor of the list (the place of the former "Ways to gain reputation" title), with the Sources / Rewards tabs on it.
   frame.ListTitle = CreateLabel(frame, "GameFontNormal")
-  frame.ListTitle:SetHeight(14) -- keeps the space above the list when a narrow panel shortens the text away
+  frame.ListTitle:SetHeight(14)
   frame.ListTitle:SetPoint("TOPLEFT", divider, "BOTTOMLEFT", 0, isClassic and -9 or -10)
-  frame.ListTitle:SetText(REP_TXT.reputationSources)
+  frame.ListTitle:SetText("")
+
+  local function CreateTab(text, tab)
+    local button = CreateFrame("Button", nil, frame)
+    button:SetHeight(18)
+    button.Text = button:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    button.Text:SetPoint("LEFT", button, "LEFT", 2, 0)
+    button.Text:SetText(text)
+    button:SetWidth(math.ceil(button.Text:GetStringWidth()) + 6)
+
+    button.Underline = button:CreateTexture(nil, "ARTWORK")
+    button.Underline:SetColorTexture(1, 0.82, 0, 0.9)
+    button.Underline:SetHeight(2)
+    button.Underline:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 0, -2)
+    button.Underline:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 0, -2)
+
+    local highlight = button:CreateTexture(nil, "HIGHLIGHT")
+    highlight:SetColorTexture(1, 1, 1, 0.08)
+    highlight:SetAllPoints()
+
+    button.SetSelected = function(self, selected)
+      self.selected = selected
+      self.Underline:SetShown(selected)
+      if selected then self.Text:SetTextColor(1, 0.82, 0) else self.Text:SetTextColor(0.6, 0.6, 0.6) end
+    end
+    button:SetScript("OnClick", function() REP:SetDetailTab(frame, tab) end)
+    return button
+  end
+
+  frame.SourcesTab = CreateTab(REP_TXT.tabSources, "sources")
+  frame.SourcesTab:SetPoint("LEFT", frame.ListTitle, "LEFT", -2, 1)
+  frame.RewardsTab = CreateTab(REP_TXT.tabRewards, "rewards")
+  frame.RewardsTab:SetPoint("LEFT", frame.SourcesTab, "RIGHT", 10, 0)
+  frame.detailTab = "sources"
+  frame.SourcesTab:SetSelected(true)
+  frame.RewardsTab:SetSelected(false)
 
   if isClassic then
     frame.OptionsDropdown = CreateCompactMenuButton(frame, OPTIONS or "Options")
@@ -535,8 +584,27 @@ function REP:CreateDetailPanel()
   frame.FilterDropdown:SetPoint("RIGHT", frame.OptionsDropdown, "LEFT", isClassic and -6 or -10, 0)
   REP:SetupSourcesFilterMenu(frame.FilterDropdown)
 
-  -- A narrow panel shortens the title instead of running it under the buttons.
-  frame.ListTitle:SetPoint("TOPRIGHT", frame.FilterDropdown, "TOPLEFT", -6, -3)
+  -- A narrow panel shortens the title instead of running it under the buttons. The tabs can't be shortened: when
+  -- they don't fit next to the buttons, they go on a row below them.
+  frame.LayoutListHeader = function(self)
+    local titleOffset = isClassic and -9 or -10
+    local tabsShown = self.SourcesTab:IsShown()
+    local tabsWidth = (self.SourcesTab:GetWidth() or 0) + 10 + (self.RewardsTab:GetWidth() or 0)
+    local buttonsWidth = (self.FilterDropdown:GetWidth() or 0) + (isClassic and 6 or 10) + (self.OptionsDropdown:GetWidth() or 0)
+    local available = (self:GetWidth() or 0) - (padding * 2)
+    local twoRows = tabsShown and available > 0 and tabsWidth + 12 + buttonsWidth > available
+
+    self.ListTitle:ClearAllPoints()
+    if twoRows then
+      local buttonHeight = self.OptionsDropdown:GetHeight() or 22
+      self.ListTitle:SetPoint("TOPLEFT", divider, "BOTTOMLEFT", 0, titleOffset - buttonHeight - 4)
+      self.ListTitle:SetPoint("RIGHT", self, "RIGHT", -padding, 0)
+    else
+      self.ListTitle:SetPoint("TOPLEFT", divider, "BOTTOMLEFT", 0, titleOffset)
+      self.ListTitle:SetPoint("TOPRIGHT", self.FilterDropdown, "TOPLEFT", -6, -3)
+    end
+  end
+  frame:LayoutListHeader()
 
 
   REP_DetailReputationSuppressHint = CreateLabel(frame, "GameFontDisableSmall")
@@ -565,6 +633,8 @@ function REP:CreateDetailPanel()
   REP_DetailNoInformationText:SetPoint("TOPLEFT", list, "TOPLEFT", 6, -6)
   REP_DetailNoInformationText:SetPoint("RIGHT", list, "RIGHT", 0, 0)
   REP_DetailNoInformationText:SetWordWrap(true)
+
+  if REP.CreateRewardsList then REP:CreateRewardsList(frame, list) end
 
   frame.listRows = {}
   frame.CreateListRows = function(self)
@@ -682,11 +752,24 @@ function REP:CreateDetailPanel()
 
     -- Don't keep showing the previous faction the next time the panel opens.
     REP:ShowDetailPanelEmptyState()
+
+    -- The next time the panel opens it starts on the sources again.
+    if self.detailTab == "rewards" and REP.SetDetailTab then
+      self.detailTab = "sources"
+      self.SourcesTab:SetSelected(true)
+      self.RewardsTab:SetSelected(false)
+      self.FilterDropdown:Show()
+      self.OptionsDropdown:Show()
+      self.RewardsScrollFrame:Hide()
+      self.RewardsEmptyText:Hide()
+      for _, row in ipairs(self.rewardRows or {}) do row:Hide() end
+    end
   end)
 
   frame:SetScript("OnSizeChanged", function(self)
     self:LayoutHeader()
     self:LayoutCheckboxes()
+    self:LayoutListHeader()
     if self:IsShown() then
       self:CreateListRows()
       REP_UpdateList_Update()
@@ -769,6 +852,14 @@ function REP:CreateDetailPanel()
     end
 
     if self.ResizeGrip then self.ResizeGrip:SetShown(REP:IsDetailResizeEnabled()) end
+
+    -- Sources / Rewards tabs, or only the sources under the "Ways to gain reputation" title.
+    local showTabs = GetOption("ShowDetailTabs", true)
+    self.SourcesTab:SetShown(showTabs)
+    self.RewardsTab:SetShown(showTabs)
+    self.ListTitle:SetText(showTabs and "" or (REP_TXT.reputationSources or ""))
+    if not showTabs and self.detailTab == "rewards" and REP.SetDetailTab then REP:SetDetailTab(self, "sources") end
+    self:LayoutListHeader()
 
     if layoutOnly then return end
 
@@ -1240,6 +1331,13 @@ function REP:UpdateDetailPanel(factionData, reputationGains, standingColor)
   frame.WatchCheckbox:SetChecked(isWatched)
   frame.WatchCheckbox:SetEnabledState(true)
 
+  frame.MinimapCheckbox:SetChecked(REP:IsMinimapFaction(factionData.factionID))
+  frame.MinimapCheckbox:SetEnabledState(factionData.factionID ~= nil)
+  frame.FavouriteCheckbox:SetChecked(REP.IsFavouriteFaction and REP:IsFavouriteFaction(factionData.factionID) or false)
+  frame.FavouriteCheckbox:SetEnabledState(factionData.factionID ~= nil)
+
+  if frame.detailTab == "rewards" and frame.RefreshRewards then frame:RefreshRewards() end
+
   frame:LayoutHeader()
 end
 
@@ -1347,6 +1445,8 @@ function REP:ShowDetailPanelEmptyState()
   frame.AtWarCheckbox:SetEnabledState(false)
   frame.InactiveCheckbox:SetEnabledState(false)
   frame.WatchCheckbox:SetEnabledState(false)
+  frame.MinimapCheckbox:SetEnabledState(false)
+  frame.FavouriteCheckbox:SetEnabledState(false)
 
   REP.UpdateList = {}
   REP_UpdateList_Update()

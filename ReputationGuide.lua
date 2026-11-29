@@ -241,6 +241,10 @@ function REP_OnEvent(self, event, ...)
     
     REP:RenderAddonSettingsFrame()
     REP:RenderProfileFrames()
+    REP:InitMinimapButton()
+    REP:InitTooltips()
+    REP:InitQuestieDB()
+    if REP.InitRetailQuests then REP:InitRetailQuests() end
 
     REP.Main:UnregisterEvent("PLAYER_ENTERING_WORLD")
     REP:RegisterEventSafe(REP.Main, "UPDATE_FACTION")
@@ -661,7 +665,8 @@ function REP:MakeUIChanges()
   if REP.IsForever then
     REP_OptionsButton:ClearAllPoints()
     if CharacterFrame and CharacterFrame.LeftPaneHost then
-      REP_OptionsButton:SetPoint("TOPRIGHT", CharacterFrame.LeftPaneHost, "TOPRIGHT", -34, -6)
+      -- Left in the header, right of the portrait (Order by Standing and the search follow it).
+      REP_OptionsButton:SetPoint("TOPLEFT", CharacterFrame.LeftPaneHost, "TOPLEFT", 68, -6)
     else
       REP_OptionsButton:SetPoint("TOPLEFT", ReputationFrame, "TOPLEFT", 70, -28)
     end
@@ -677,6 +682,9 @@ function REP:MakeUIChanges()
       REP_OrderByStandingCheckBox:SetPoint("TOPLEFT", ReputationFrame, "TOPLEFT", 55, -20)
     end
   end
+
+  -- Classic list: settings, Order by Standing and search on the left of the header.
+  if REP.LayoutClassicHeader and not REP.UseScrollBoxReputationUI then REP:LayoutClassicHeader() end
 
   -- ElvUI: the parts that aren't skinned where they are created (profile buttons, Order by Standing).
   REP:SetReputationDetailFrameAndOptionsSkins()

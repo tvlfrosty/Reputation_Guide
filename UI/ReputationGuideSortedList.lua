@@ -5,11 +5,13 @@
 -- Friendships start at Neutral, two friendship levels per standing, the highest level counts as Exalted.
 -- Only addon owned frames are created; the default list is only moved off screen (anchors and alpha) while this one is shown,
 -- so it can't catch the mouse or the mouse wheel.
+-- The list is also used (in the default order, with the default headers) while a search text is entered or when the
+-- character has favourite factions: those are shown in a Favourites group at the top.
 -------------------------------------------------------------------------------
 local addonName, REP = ...
 
 local ROW_HEIGHT = 26
-local GROUP_RENOWN, GROUP_PARAGON = 9, 10
+local GROUP_RENOWN, GROUP_PARAGON, GROUP_FAVOURITES = 9, 10, "favourites"
 local RENOWN_COLOR = { r = 0.0, g = 0.6, b = 1.0 }
 local FRIENDSHIP_COLOR = { r = 0.0, g = 0.6, b = 0.1 }
 
@@ -21,14 +23,56 @@ local function IsSecret(value)
   return issecretvalue and issecretvalue(value) or false
 end
 
+local searchText = ""
+
+---------------------------
+-- Favourites (per character: REP_Data.ProfileKeys[guid].FavouriteFactions[factionID] = true)
+---------------------------
+local function Favourites(create)
+  local profile = REP:GetCharacterProfile()
+  if not profile then return end
+  if create and not profile.FavouriteFactions then profile.FavouriteFactions = {} end
+  return profile.FavouriteFactions
+end
+
+function REP:IsFavouriteFaction(factionID)
+  local favourites = factionID and Favourites()
+  return favourites and favourites[factionID] and true or false
+end
+
+function REP:SetFavouriteFaction(factionID, favourite)
+  local favourites = factionID and Favourites(true)
+  if not favourites then return end
+  favourites[factionID] = favourite and true or nil
+  REP:RefreshSortedReputationList()
+  if REP.FireAPIEvent then REP:FireAPIEvent("FavouritesChanged", factionID, favourite and true or false) end
+end
+
+local function HasFavourites()
+  local favourites = Favourites()
+  return favourites ~= nil and next(favourites) ~= nil
+end
+
+local function IsSearching()
+  return searchText ~= ""
+end
+
+-- The list of the addon is shown with Order by Standing, while searching and when there are favourites.
 function REP:IsSortedReputationListActive()
-  return listFrame ~= nil and REP:GetSortByStanding()
+  return listFrame ~= nil and (REP:GetSortByStanding() or IsSearching() or HasFavourites())
+end
+
+local function Matches(name)
+  if not IsSearching() then return true end
+  return type(name) == "string" and not IsSecret(name) and name:lower():find(searchText, 1, true) ~= nil
 end
 
 ---------------------------
 -- Data
 ---------------------------
-local function GroupLabel(group)
+local function GroupLabel(group, entry)
+  if entry and entry.label then return entry.label end
+  if group == GROUP_FAVOURITES then return REP_TXT.favourites or "Favourites" end
   if group == GROUP_RENOWN then return REP_TXT.renown or "Renown" end
   if group == GROUP_PARAGON then return REP:getFactionLabel("paragon") end
   return GetText("FACTION_STANDING_LABEL"..group, UnitSex("player")) or tostring(group)
@@ -137,36 +181,109 @@ local function DescribeFaction(index, data)
   return entry
 end
 
+-- Group (10 Paragon, 9 Renown, 8 Exalted ... 1 Hated) and the order inside it, for other lists (minimap button).
+function REP:GetFactionStandingSortKey(data)
+  if type(data) ~= "table" or not data.factionID then return end
+  local ok, entry = pcall(DescribeFaction, 0, data)
+  if ok and entry then return entry.group, entry.order end
+end
+
+local function SortByStanding(factions)
+  table.sort(factions, function(a, b)
+    if a.group ~= b.group then return a.group > b.group end
+    if a.order ~= b.order then return a.order < b.order end
+    return (a.name or "") < (b.name or "")
+  end)
+end
+
+local function AddGroup(group, factions, extra)
+  if #factions == 0 then return end
+  local header = { header = true, group = group, count = #factions }
+  for key, value in pairs(extra or {}) do header[key] = value end
+  table.insert(entries, header)
+  local collapsed = header.collapsed
+  if collapsed == nil then collapsed = collapsedGroups[group] and not IsSearching() end
+  if not collapsed then
+    for _, faction in ipairs(factions) do table.insert(entries, faction) end
+  end
+end
+
+local function IsListed(data)
+  local factionID = data and data.factionID
+  return factionID and not IsSecret(factionID) and factionID > 0 and (not data.isHeader or data.isHeaderWithRep)
+end
+
 local function BuildEntries()
-  local groups = {}
+  wipe(entries)
+  local byStanding = REP:GetSortByStanding()
+  local favourites = Favourites() or {}
+
+  -- Favourites at the top (also when they are inside a collapsed header of the default list).
+  local favouriteEntries = {}
+  for factionID in pairs(favourites) do
+    local data = REP:GetFactionDataByID(factionID)
+    if type(data) == "table" and data.name and Matches(data.name) then
+      data.factionID = data.factionID or factionID
+      local ok, entry = pcall(DescribeFaction, REP:GetFactionIndexByID(factionID) or 0, data)
+      if ok and entry then table.insert(favouriteEntries, entry) end
+    end
+  end
+  if byStanding then
+    SortByStanding(favouriteEntries)
+  else
+    table.sort(favouriteEntries, function(a, b) return (a.name or "") < (b.name or "") end)
+  end
+  AddGroup(GROUP_FAVOURITES, favouriteEntries)
+
+  if byStanding then
+    local groups = {}
+    for index = 1, REP.Orig_GetNumFactions() do
+      local data = REP:GetFactionDataByIndex(index)
+      if IsListed(data) and not favourites[data.factionID] and not REP:IsFactionInactiveByIndex(index) and Matches(data.name) then
+        local entry = DescribeFaction(index, data)
+        groups[entry.group] = groups[entry.group] or {}
+        table.insert(groups[entry.group], entry)
+      end
+    end
+
+    for group = GROUP_PARAGON, 1, -1 do
+      local factions = groups[group]
+      if factions then
+        SortByStanding(factions)
+        AddGroup(group, factions)
+      end
+    end
+    return
+  end
+
+  -- Default order with the headers of the default list (they open and close the headers of the default list).
+  local current, header = {}, nil
+  local function Flush()
+    if header then
+      AddGroup(header.group, current, header)
+    elseif #current > 0 then
+      for _, faction in ipairs(current) do table.insert(entries, faction) end
+    end
+    current = {}
+  end
 
   for index = 1, REP.Orig_GetNumFactions() do
     local data = REP:GetFactionDataByIndex(index)
-    local factionID = data and data.factionID
-
-    if factionID and not IsSecret(factionID) and factionID > 0 and (not data.isHeader or data.isHeaderWithRep)
-      and not REP:IsFactionInactiveByIndex(index) then
-      local entry = DescribeFaction(index, data)
-      groups[entry.group] = groups[entry.group] or {}
-      table.insert(groups[entry.group], entry)
-    end
-  end
-
-  wipe(entries)
-  for group = GROUP_PARAGON, 1, -1 do
-    local factions = groups[group]
-    if factions and #factions > 0 then
-      table.sort(factions, function(a, b)
-        if a.order ~= b.order then return a.order < b.order end
-        return (a.name or "") < (b.name or "")
-      end)
-
-      table.insert(entries, { header = true, group = group, count = #factions })
-      if not collapsedGroups[group] then
-        for _, faction in ipairs(factions) do table.insert(entries, faction) end
+    if data and data.isHeader and not data.isHeaderWithRep then
+      Flush()
+      local name = not IsSecret(data.name) and data.name or ""
+      header = { group = "header:"..name, label = name, defaultIndex = index,
+        collapsed = (data.isCollapsed and not IsSearching()) and true or false }
+      -- A collapsed header of the default list has no factions to count: show it anyway (not while searching).
+      if data.isCollapsed and not IsSearching() then
+        table.insert(entries, { header = true, group = header.group, label = name, defaultIndex = index, collapsed = true })
+        header = nil
       end
+    elseif IsListed(data) and not favourites[data.factionID] and Matches(data.name) then
+      table.insert(current, DescribeFaction(index, data))
     end
   end
+  Flush()
 end
 
 ---------------------------
@@ -289,7 +406,13 @@ local function SetupRow(row)
     if not entry then return end
 
     if entry.header then
-      collapsedGroups[entry.group] = not collapsedGroups[entry.group]
+      if entry.defaultIndex then
+        -- A header of the default list: open or close it there (a plain API call).
+        if entry.collapsed and REP.Orig_ExpandFactionHeader then REP.Orig_ExpandFactionHeader(entry.defaultIndex)
+        elseif not entry.collapsed and REP.Orig_CollapseFactionHeader then REP.Orig_CollapseFactionHeader(entry.defaultIndex) end
+      else
+        collapsedGroups[entry.group] = not collapsedGroups[entry.group]
+      end
       REP:RefreshSortedReputationList()
     else
       REP:SelectSortedFaction(entry.factionID)
@@ -303,9 +426,11 @@ local function UpdateRow(row, entry)
 
   if entry.header then
     row.Toggle:Show()
-    row.Toggle:SetTexture(collapsedGroups[entry.group] and "Interface\\Buttons\\UI-PlusButton-Up" or "Interface\\Buttons\\UI-MinusButton-Up")
+    local collapsed = entry.collapsed
+    if collapsed == nil then collapsed = collapsedGroups[entry.group] and not IsSearching() end
+    row.Toggle:SetTexture(collapsed and "Interface\\Buttons\\UI-PlusButton-Up" or "Interface\\Buttons\\UI-MinusButton-Up")
     row.HeaderText:Show()
-    row.HeaderText:SetText(GroupLabel(entry.group).." ("..entry.count..")")
+    row.HeaderText:SetText(GroupLabel(entry.group, entry)..(entry.count and (" ("..entry.count..")") or ""))
     row.Name:Hide()
     row.Bar:Hide()
     row.Paragon:Hide()
@@ -538,10 +663,23 @@ function REP:PositionOrderByStandingCheckBox()
 
   if not gear then
     check:SetPoint("TOPLEFT", ReputationFrame, "TOPLEFT", 90, -30)
+    REP.OrderByStandingPlacedLeft = false
+    if REP.PositionFactionSearch then REP:PositionFactionSearch() end
     return
   end
 
-  local placeLeft = REP.IsForever and true or false
+  -- Retail: the gear (and with it Order by Standing and the search) on one line with the faction filter dropdown.
+  local filterDropdown = ReputationFrame.filterDropdown or ReputationFrame.FilterDropdown
+  if REP.UseModernReputationUI and not REP.IsForever and filterDropdown and filterDropdown:IsShown() then
+    local _, dropdownY = filterDropdown:GetCenter()
+    local frameTop = ReputationFrame:GetTop()
+    if dropdownY and frameTop then
+      gear:ClearAllPoints()
+      gear:SetPoint("RIGHT", ReputationFrame, "TOPRIGHT", -320, dropdownY - frameTop)
+    end
+  end
+
+  local placeLeft = false
   local gearLeft, gearRight = gear:GetLeft(), gear:GetRight()
   if gearLeft and gearRight then
     local limitRight = ReputationFrame:GetRight()
@@ -564,6 +702,111 @@ function REP:PositionOrderByStandingCheckBox()
   else
     check:SetPoint("LEFT", gear, "RIGHT", 4, 0)
   end
+  REP.OrderByStandingPlacedLeft = placeLeft
+  if REP.PositionFactionSearch then REP:PositionFactionSearch() end
+end
+
+---------------------------
+-- Faction search: a magnifier next to Order by Standing opens a search box over the gear and the checkbox
+---------------------------
+local searchButton, searchBox
+
+local function SetSearchText(text)
+  text = (text or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
+  if text == searchText then return end
+  local was = IsSearching()
+  searchText = text
+  -- Without Order by Standing the collapsed headers are opened while searching (and closed again after).
+  if not REP:GetSortByStanding() then
+    if not was and IsSearching() then REP:ExpandHeadersForSortedList()
+    elseif was and not IsSearching() then REP:RestoreHeadersAfterSortedList() end
+  end
+  REP:RefreshSortedReputationList()
+end
+
+local function SetSearchOpen(open)
+  if not searchBox then return end
+  searchBox:SetShown(open)
+  searchButton:SetShown(not open)
+  if REP_OptionsButton then REP_OptionsButton:SetShown(not open) end
+  if REP_OrderByStandingCheckBox then REP_OrderByStandingCheckBox:SetShown(not open) end
+  if open then searchBox:SetFocus() end
+end
+
+function REP:PositionFactionSearch()
+  if not searchButton then return end
+  local check, gear = REP_OrderByStandingCheckBox, REP_OptionsButton
+  searchButton:ClearAllPoints()
+  if REP.OrderByStandingPlacedLeft and gear then
+    searchButton:SetPoint("LEFT", gear, "RIGHT", 4, 0)
+  elseif REP_OrderByStandingCheckBoxText then
+    searchButton:SetPoint("LEFT", REP_OrderByStandingCheckBoxText, "RIGHT", 6, 0)
+  elseif check then
+    searchButton:SetPoint("LEFT", check, "RIGHT", 100, 0)
+  end
+
+  searchBox:ClearAllPoints()
+  local left = (REP.OrderByStandingPlacedLeft and check) or gear or check
+  if left then searchBox:SetPoint("LEFT", left, "LEFT", 6, 0) end
+  searchBox:SetPoint("RIGHT", searchButton, "RIGHT", 0, 0)
+end
+
+local function CreateFactionSearch()
+  if searchButton then return end
+
+  searchButton = CreateFrame("Button", "REP_FactionSearchButton", ReputationFrame)
+  searchButton:SetSize(20, 20)
+  local icon = searchButton:CreateTexture(nil, "ARTWORK")
+  icon:SetTexture("Interface\\Common\\UI-Searchbox-Icon")
+  icon:SetSize(14, 14)
+  icon:SetPoint("CENTER")
+  icon:SetVertexColor(0.9, 0.9, 0.9)
+  local highlight = searchButton:CreateTexture(nil, "HIGHLIGHT")
+  highlight:SetAllPoints()
+  highlight:SetColorTexture(1, 1, 1, 0.12)
+  searchButton:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(REP_TXT.searchFactions or SEARCH or "Search", 1, 1, 1)
+    GameTooltip:Show()
+  end)
+  searchButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  searchButton:SetScript("OnClick", function() SetSearchOpen(true) end)
+
+  local ok, box = pcall(CreateFrame, "EditBox", "REP_FactionSearchBox", ReputationFrame, "SearchBoxTemplate")
+  if not ok or not box then box = CreateFrame("EditBox", "REP_FactionSearchBox", ReputationFrame, "InputBoxTemplate") end
+  searchBox = box
+  box:SetHeight(20)
+  box:SetAutoFocus(false)
+  box:SetMaxLetters(40)
+  if box.Instructions then box.Instructions:SetText(REP_TXT.searchFactions or SEARCH or "") end
+  box:HookScript("OnTextChanged", function(self) SetSearchText(self:GetText()) end)
+  -- Ends the search: the text, the filter and the box (the filter is reset directly, the text change of a box
+  -- that is hidden in the same click doesn't always reach OnTextChanged).
+  local function EndSearch()
+    if (box:GetText() or "") ~= "" then box:SetText("") end
+    box:ClearFocus()
+    SetSearchText("")
+    SetSearchOpen(false)
+  end
+  box:HookScript("OnEscapePressed", EndSearch)
+  box:HookScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  box:HookScript("OnEditFocusLost", function(self)
+    if (self:GetText() or "") == "" then EndSearch() end
+  end)
+  -- The clear button of the search box template.
+  if box.clearButton then
+    box.clearButton:HookScript("OnClick", EndSearch)
+  end
+  box:Hide()
+  REP:ElvSkin("editBox", box)
+
+  local level = math.max((listFrame and listFrame:GetFrameLevel() or 0) + 6, ReputationFrame:GetFrameLevel() + 21)
+  searchButton:SetFrameLevel(level)
+  box:SetFrameLevel(level)
+
+  -- Closing the reputation frame ends the search.
+  ReputationFrame:HookScript("OnHide", EndSearch)
+  REP:PositionFactionSearch()
 end
 
 ---------------------------
@@ -599,7 +842,11 @@ function REP:ExpandHeadersForSortedList()
     if not changed then break end
   end
 
-  if profile then profile.SortExpandedHeaders = #expanded > 0 and expanded or nil end
+  -- Added to the headers opened before (search and Order by Standing can both open them).
+  if profile then
+    for _, key in ipairs(profile.SortExpandedHeaders or {}) do table.insert(expanded, key) end
+    profile.SortExpandedHeaders = #expanded > 0 and expanded or nil
+  end
 end
 
 -- Closes the headers that were opened for the ordered list (the ones the player opened himself stay open).
@@ -688,7 +935,11 @@ function REP:InitSortedReputationList()
     REP:PositionOrderByStandingCheckBox()
     if not check.repPositionHooked then
       check.repPositionHooked = true
-      ReputationFrame:HookScript("OnShow", function() REP:PositionOrderByStandingCheckBox() end)
+      ReputationFrame:HookScript("OnShow", function()
+        REP:PositionOrderByStandingCheckBox()
+        -- Once more after the first layout (the dropdown has no position yet the first time).
+        C_Timer.After(0, function() REP:PositionOrderByStandingCheckBox() end)
+      end)
       ReputationFrame:HookScript("OnSizeChanged", function() REP:PositionOrderByStandingCheckBox() end)
     end
     check:SetFrameLevel(math.max(listFrame:GetFrameLevel() + 5, ReputationFrame:GetFrameLevel() + 20))
@@ -700,7 +951,7 @@ function REP:InitSortedReputationList()
         REP:RefreshSortedReputationList()
       else
         local openedFactionID = REP.SortedSelectionOpen and REP.SelectedFactionID
-        REP:RestoreHeadersAfterSortedList()
+        if not IsSearching() then REP:RestoreHeadersAfterSortedList() end
         -- Closing headers changes the indexes: select the faction again (if it is still in the list), then
         -- an open panel takes over the faction the default list has selected.
         if openedFactionID then SelectInDefaultList(openedFactionID) end
@@ -716,5 +967,6 @@ function REP:InitSortedReputationList()
     check:Show()
   end
 
+  CreateFactionSearch()
   REP:RefreshSortedReputationList()
 end

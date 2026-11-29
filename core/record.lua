@@ -124,10 +124,6 @@ function REP:FindKnownSource(factionID, record)
   end
 end
 
-function REP:IsKnownSource(factionID, record)
-  return REP:FindKnownSource(factionID, record) ~= nil
-end
-
 ---------------------------
 -- What caused a reputation gain
 ---------------------------
@@ -246,13 +242,26 @@ function REP:RecordReputationChanges(changes)
         record.build = REP.GameBuildVersion
 
         local known = REP:FindKnownSource(change.factionID, record)
+        local isQuest = record.type == "Quest"
         if not known then
           SaveRecord(change.factionID, info.name, record)
-        elseif record.type == "Quest" and type(known.rep) == "number" and math.abs(record.rep - known.rep) > REP_TOLERANCE then
+          -- Retail: the quest shows in the sources list right away (learned quests).
+          if isQuest and REP.LearnQuestReward then REP:LearnQuestReward(record.id, change.factionID, record.rep, record.name) end
+        elseif isQuest and known.unknownRep then
+          -- A quest whose amount wasn't known (learned or BtWQuests).
+          record.issue = "rep"
+          record.expected = "?"
+          SaveRecord(change.factionID, info.name, record)
+          if REP.LearnQuestReward then REP:LearnQuestReward(record.id, change.factionID, record.rep, record.name, known.repeatable) end
+        elseif isQuest and type(known.rep) == "number" and math.abs(record.rep - known.rep) > REP_TOLERANCE then
           -- A quest of the data that gave a different amount.
           record.issue = "rep"
           record.expected = known.rep
           SaveRecord(change.factionID, info.name, record)
+          -- Learned and BtWQuests quests take the amount that was gained.
+          if (known.learned or known.btwQuests) and REP.LearnQuestReward then
+            REP:LearnQuestReward(record.id, change.factionID, record.rep, record.name, known.repeatable)
+          end
         end
       end
     end
@@ -303,6 +312,9 @@ local function CheckOneTimeQuest(questID, name)
         type = "Quest", id = questID, name = name, issue = "repeatable", rep = source.rep,
         zone = zone, mapID = mapID, side = REP.IsAlliance and "Alliance" or "Horde", build = REP.GameBuildVersion,
       })
+      if (source.learned or source.btwQuests) and REP.LearnQuestReward then
+        REP:LearnQuestReward(questID, factionID, source.unknownRep and 0 or source.rep, name, true)
+      end
     end
   end
   turnIns[questID] = true
@@ -459,8 +471,10 @@ function REP:GetRecordedSourcesText()
   return table.concat(lines, "\n"), #lines - 1
 end
 
-function REP:ShowRecordedSourcesExport()
-  local text, count = REP:GetRecordedSourcesText()
+-- Without arguments the recorded sources; other commands pass their own text and hint (copy window).
+function REP:ShowRecordedSourcesExport(customText, customHint)
+  local text, count
+  if customText then text = customText else text, count = REP:GetRecordedSourcesText() end
   local frame = REP.RecordExportFrame
 
   if not frame then
@@ -509,7 +523,7 @@ function REP:ShowRecordedSourcesExport()
   end
 
   frame.title:SetText(addonName)
-  frame.hint:SetText(string.format(REP_TXT.recordExport, count))
+  frame.hint:SetText(customHint or string.format(REP_TXT.recordExport, count))
   frame.edit.exportText = text
   frame.edit:SetText(text)
   frame:Show()
@@ -584,15 +598,6 @@ function REP:DescribeManualSource(source)
   local text = source.name or ""
   if text ~= "" and id ~= "" then text = " "..text end
   return string.format("%s %s%s (%s, %d-%d)", typeText, tostring(id), text, tostring(source.rep), source.from or 0, source.to or 0)
-end
-
-function REP:ListManualSources(factionID)
-  local sources = REP:GetManualSources(factionID)
-  REP:Print(REP.HELP_COLOUR..addonName..":|r "..string.format(REP_TXT.manualListHeader, sources and #sources or 0), true)
-
-  for index, source in ipairs(sources or {}) do
-    REP:Print("  "..index..". "..REP:DescribeManualSource(source), true)
-  end
 end
 
 function REP:RefreshSourcesList()

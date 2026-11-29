@@ -118,4 +118,4 @@ RegisterForeverFaction(2798, { -- Darkspear Raiders (Darkspear Islands, Horde)
   Quest{ from = 4, to = 8, id = 98908, name = "The Battle for Darkspear Islands!", rep = 200, pvp = true, repeatable = false },
 })
 
--- No known sources yet: 2719 Cenarion Scouts, 2782 Bolder'ok Clan, 2819 The Watchers, 2826 Brotherhood of the Horse, 2827 Powderfuse.
+-- No known sources yet: 2719 Cenarion Scouts, 2819 The Watchers (probably the Barrow Deeps raid and quest 96265 Secret of the Barrow Deeps; amounts unknown). 2782, 2826 and 2827 come from QuestieDB (data/quests/forever.lua).

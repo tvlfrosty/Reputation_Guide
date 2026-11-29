@@ -38,6 +38,37 @@ This addon is made to help you reach Exalted (or the next renown / friendship le
 * `/rep nosources` - List your factions without reputation sources
 * `/rep record [status | debug | clear]` - Switch recording of unknown reputation sources off or on (status: show what's recorded, debug: a window to copy the recorded lines from, clear: remove the recorded lines). Quests of the data with a different reputation, and one-time quests turned in again, are recorded too
 
+## Addon API
+Other addons can read ReputationGuide's data through the global `ReputationGuideAPI` (add `## OptionalDeps: ReputationGuide` to your TOC). Every function returns copies.
+
+```lua
+local API = ReputationGuideAPI
+if API and API.RequireVersion(1) then
+  for _, source in ipairs(API.GetQuestReputation(66419)) do
+    print(source.factionID, source.amount, source.repeatable)
+  end
+  API.RegisterCallback(myAddon, "SourcesUpdated", function(event) --[[ refresh ]] end)
+end
+```
+
+| Function | Returns |
+|---|---|
+| `GetVersion()` | API version, addon version |
+| `RequireVersion(version)` | `true` when this API version is supported |
+| `IsReady()` | `true` once the reputation data is loaded |
+| `GetFactionSources(factionID [, standing])` | The sources of a faction, optionally only those for one standing |
+| `GetQuestReputation(questID)` | The factions a quest gives reputation to |
+| `GetNpcReputation(npcID)` / `GetItemReputation(itemID)` | Reputation for killing an NPC / using or turning in an item |
+| `GetFactionProgress(factionID)` | `{ name, label, current, max, completion, standing, isRenown, isFriendship, isParagon }` |
+| `GetOverallCompletion()` | Overall completion %, factions at maximum, factions counted |
+| `GetFactionRewards(factionID)` | The Rewards tab: `{ { label, unlocked, rewards = { ... } } }` |
+| `GetFavouriteFactions()` / `IsFavouriteFaction(factionID)` | The character's favourite factions |
+| `GetMinimapFactions()` | The factions marked for the minimap button |
+| `OpenFaction(factionID)` | Opens the reputation frame and shows the faction in the details panel |
+| `RegisterCallback(owner, event, func)` / `UnregisterCallback(owner, event)` / `UnregisterAllCallbacks(owner)` | Events: `SourcesUpdated`, `FavouritesChanged` (factionID, isFavourite), `QuestRewardLearned` (questID, factionID, amount; retail) |
+
+A source is `{ type, factionID, name, amount, baseAmount, unknownAmount, repeatable, minStanding, maxStanding, renown, questID, npcID, items, origin }`: `type` is `quest`, `mob`, `item`, `instance` or `general`; `amount` includes the character's reputation bonuses, `baseAmount` doesn't (both `nil` when `unknownAmount`); standings are 1 (Hated) to 8 (Exalted), renown and friendship factions use their own levels; `origin` is `data`, `generated`, `questieDB`, `btwQuests`, `learned` or `manual`. The full description is at the top of `core/api.lua`.
+
 ## Installation
 Download the addon via the CurseForge App or the [Curse website](https://www.curseforge.com/wow/addons/reputation-guide).  
 To install it manually, extract the contents in this directory: PATH\World of Warcraft\\\_<game_version>\_\\Interface\AddOns\
@@ -65,7 +96,8 @@ Further additions were made to Classic/TBC factions/reputations to be more up to
 * [Classic Wowhead](http://classic.wowhead.com)
 * [TBC Wowhead](http://tbc.wowhead.com)
 * [Retail Wowhead](http://wowhead.com)
-* [QuestieDB](https://github.com/Questie/QuestieDB) (GPLv3): repeatable, daily and weekly quests and localized quest names of the Classic versions, see `tools/questie`
+* [QuestieDB](https://github.com/Questie/QuestieDB) (GPLv3): repeatable, daily and weekly quests and localized quest names of the Classic versions.
+* [BtWQuests](https://www.curseforge.com/wow/addons/btw-quests) (optional, retail): reputation rewards of its quest lines, read in-game when installed.
 
 ## Contribute
 Contributions/Suggestions and bug reports/fixes to the addon are always welcome, to contribute you can make a [pull request](https://github.com/tvlfrosty/Reputation_Guide/pulls) or simply open a [new issue](https://github.com/tvlfrosty/Reputation_Guide/issues) in the repository.

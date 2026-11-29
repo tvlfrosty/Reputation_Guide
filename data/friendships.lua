@@ -25,6 +25,10 @@ REP.MaxFactionLevel[2594] = 25 -- The Assembly of the Deeps
 REP.MaxFactionLevel[2600] = 25 -- The Severed Threads
 REP.MaxFactionLevel[2640] = 60 -- Brann Bronzebeard
 REP.MaxFactionLevel[2653] = 20 -- The Cartels of Undermine
+REP.MaxFactionLevel[2696] = 20 -- Amani Tribe
+REP.MaxFactionLevel[2699] = 20 -- The Singularity
+REP.MaxFactionLevel[2704] = 20 -- Hara'ti
+REP.MaxFactionLevel[2710] = 20 -- Silvermoon Court
 
 ---------------------------
 -- Max Friendship values
@@ -69,6 +73,7 @@ REP.BFFLabels[1280] = ladder1 -- Tina Mudclaw
 REP.BFFLabels[1281] = ladder1 -- Gina Mudclaw
 REP.BFFLabels[1282] = ladder1 -- Fish Fellreed
 REP.BFFLabels[1283] = ladder1 -- Farmer Fung
+REP.BFFLabels[1357] = ladder1 -- Nomi
 REP.BFFLabels[2451] = ladder1 -- Hunt-Captain Korayn
 REP.BFFLabels[2453] = ladder1 -- Rendle and Cudgelface
 
