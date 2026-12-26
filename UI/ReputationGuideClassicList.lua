@@ -82,8 +82,7 @@ function REP:ClassicSearchMatches(name)
 end
 
 -- Opens the collapsed headers while searching (the factions inside them aren't listed otherwise), closes them after.
-local function OpenAllHeaders()
-  if searchOpenedHeaders or not REP.Orig_ExpandFactionHeader then return end
+local function OpenAllHeadersInner()
   searchOpenedHeaders = {}
   for _ = 1, 10 do
     local changed = false
@@ -99,16 +98,25 @@ local function OpenAllHeaders()
   end
 end
 
-local function CloseOpenedHeaders()
-  local opened = searchOpenedHeaders
-  searchOpenedHeaders = nil
-  if not opened or not REP.Orig_CollapseFactionHeader then return end
+local function OpenAllHeaders()
+  if searchOpenedHeaders or not REP.Orig_ExpandFactionHeader then return end
+  REP:RunWithSuppressedFactionUpdates(OpenAllHeadersInner)
+end
+
+local function CloseOpenedHeadersInner(opened)
   for index = REP.Orig_GetNumFactions(), 1, -1 do
     local data = REP:GetFactionDataByIndex(index)
     if data and data.isHeader and not data.isCollapsed and data.name and opened[data.name] then
       REP.Orig_CollapseFactionHeader(index)
     end
   end
+end
+
+local function CloseOpenedHeaders()
+  local opened = searchOpenedHeaders
+  searchOpenedHeaders = nil
+  if not opened or not REP.Orig_CollapseFactionHeader then return end
+  REP:RunWithSuppressedFactionUpdates(CloseOpenedHeadersInner, opened)
 end
 
 local searchButton, searchBox

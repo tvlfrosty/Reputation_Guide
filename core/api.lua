@@ -173,6 +173,7 @@ end
 -- Sources
 ---------------------------
 function API.GetFactionSources(factionID, standing)
+  if REP.EnsureBtWQuestsLoaded then REP:EnsureBtWQuestsLoaded() end
   factionID, standing = tonumber(factionID), tonumber(standing)
   local sources = factionID and REP.Sources and REP.Sources[factionID]
   if not sources then return {} end

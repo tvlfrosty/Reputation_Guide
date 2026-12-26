@@ -421,6 +421,7 @@ end
 -- The sources of a faction for a standing, grouped per type: { quests = { count = n - 1, data = { [0] = entry, ... } }, mobs = ..., ... }
 -- The reputation factor (racial, buffs, bonus reputation) is applied here, so it always matches the current situation.
 function REP:GetStandingSources(factionID, standing)
+  if REP.EnsureBtWQuestsLoaded then REP:EnsureBtWQuestsLoaded() end
   local factionSources = factionID and REP.Sources[factionID]
   if not factionSources or not standing then return end
   if factionID == GUILD_FACTION_ID and not REP.GuildName then return end

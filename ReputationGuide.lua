@@ -24,7 +24,12 @@ REP.Entries = {}
 REP.UpdateList = {}
 
 REP._pendingRepUpdate = false
-REP._repUpdateTimer = nil
+REP._suppressFactionUpdates = 0
+
+local function OnRepUpdateTimer()
+  REP._pendingRepUpdate = false
+  REP:DumpReputationChangesToChatOnUpdate()
+end
 
 ------------------------
 -- 01 Addon Startup --
@@ -209,7 +214,7 @@ function REP_OnEvent(self, event, ...)
     REP:TakeReputationSnapshot()
   end
 
-  local arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12, arg13 = ...
+  local arg1, arg2 = ...
 
   if (event == "ADDON_LOADED") and (arg1 == addonName) then
     REP:SetOriginalFunctionsBasedOnExpansion();
@@ -248,9 +253,10 @@ function REP_OnEvent(self, event, ...)
 
     REP.Main:UnregisterEvent("PLAYER_ENTERING_WORLD")
     REP:RegisterEventSafe(REP.Main, "UPDATE_FACTION")
-    REP:RegisterEventSafe(REP.Main, "COMBAT_TEXT_UPDATE")
     -- to keep item list up to date
-    REP:RegisterEventSafe(REP.Main, "BAG_UPDATE")
+    if not REP:RegisterEventSafe(REP.Main, "BAG_UPDATE_DELAYED") then
+      REP:RegisterEventSafe(REP.Main, "BAG_UPDATE")
+    end
     REP:RegisterEventSafe(REP.Main, "BANKFRAME_OPENED")
     REP:RegisterEventSafe(REP.Main, "BANKFRAME_CLOSED")
 
@@ -302,19 +308,15 @@ function REP_OnEvent(self, event, ...)
 
     -- to keep the UI up to date based on expansion changes
     REP:MakeUIChanges()
-  elseif (REP:IsFactionUpdateEvent(event) or event == "QUEST_COMPLETE" or event == "QUEST_WATCH_UPDATE") then    
+  elseif (REP:IsFactionUpdateEvent(event) or event == "QUEST_COMPLETE" or event == "QUEST_WATCH_UPDATE") then
+    if event == "UPDATE_FACTION" and (REP._suppressFactionUpdates or 0) > 0 then return end
+
     -- Only print reputation changes on faction updates
     if REP:IsFactionUpdateEvent(event) then
       if REP._pendingRepUpdate then return end
 
       REP._pendingRepUpdate = true
-
-      REP._repUpdateTimer = C_Timer.After(0.1, function()
-        REP._pendingRepUpdate = false
-        REP._repUpdateTimer = nil
-
-        REP:DumpReputationChangesToChatOnUpdate()
-      end)
+      C_Timer.After(0.1, OnRepUpdateTimer)
     end
     
     if (ReputationFrame:IsVisible() and not REP.UseModernReputationUI) then
@@ -329,7 +331,7 @@ function REP_OnEvent(self, event, ...)
         REP_UpdateList_Update()
       end
     end
-  elseif (event == "BAG_UPDATE") then
+  elseif (event == "BAG_UPDATE_DELAYED" or event == "BAG_UPDATE") then
     if (REP.Orig_ReputationDetailFrame and REP.Orig_ReputationDetailFrame:IsVisible()) then
       if REP.UseModernReputationUI then
         REP:RequestDetailFrameRefresh()

@@ -909,64 +909,69 @@ function ReputationGuide:DetectReputationChanges()
   if ReputationGuide.UseModernReputationUI then
     ReputationGuide:IndexNewFactionsFromList()
   end
-  local oldSnapshot = ReputationGuide._repSnapshot or {}
-  local newSnapshot = ReputationGuide:BuildReputationSnapshot()
 
-  -- Building the snapshot refreshes the cached info of every faction, so afterwards every faction
-  -- is back at "no change" (0). Store that directly instead of scanning all factions again.
-  local baseline = {}
-  for factionID in pairs(newSnapshot) do
-    baseline[factionID] = 0
+  local oldSnapshot = ReputationGuide._repSnapshot
+  if not oldSnapshot then
+    oldSnapshot = {}
+    ReputationGuide._repSnapshot = oldSnapshot
   end
 
-  for factionID, newValue in pairs(newSnapshot) do
-    local oldValue = oldSnapshot[factionID]
+  -- Collect diffs in a single pass without allocating full-size snapshot/baseline tables.
+  local pending
+  for factionID, faction in pairs(ReputationGuide.factions) do
+    if faction.info then
+      local newValue = ReputationGuide:UpdateFactionSnapshotEntry(factionID, faction.info)
+      local oldValue = oldSnapshot[factionID]
 
-    if oldValue == nil or newValue ~= oldValue then
-      local info = {}
-      info["factionID"] = factionID
-
-      if type(newValue) == "number" then
-        info["change"] = math.abs(newValue)
-        if tonumber(newValue) < 0 then
-          info["negative"] = true
-        end
-      else
-        info["change"] = 0
+      if oldValue == nil or newValue ~= oldValue then
+        pending = pending or {}
+        pending[#pending + 1] = factionID
+        pending[#pending + 1] = newValue
+        pending[#pending + 1] = (oldValue == nil)
       end
 
-      if oldValue == nil then
-        info = ReputationGuide:getFactionInfoForNewFaction(info)
-
-        changes[#changes + 1] = {
-          factionID = factionID,
-          change = newValue,
-          isNewFaction = true,
-          info = info
-        }
-      elseif newValue ~= oldValue then
-        info = ReputationGuide:getFactionInfo(info)
-
-        changes[#changes + 1] = {
-          factionID = factionID,
-          change = newValue,
-          isNewFaction = false,
-          info = info
-        }
-      end
+      oldSnapshot[factionID] = 0
     end
   end
 
-  -- A new faction can index more factions, take a full snapshot then (rare).
+  if not pending then return changes end
+
   local hasNewFaction = false
-  for _, change in ipairs(changes) do
-    if change.isNewFaction then hasNewFaction = true break end
+  for i = 1, #pending, 3 do
+    local factionID = pending[i]
+    local newValue = pending[i + 1]
+    local isNewFaction = pending[i + 2]
+
+    local info = {}
+    info["factionID"] = factionID
+
+    if type(newValue) == "number" then
+      info["change"] = math.abs(newValue)
+      if newValue < 0 then
+        info["negative"] = true
+      end
+    else
+      info["change"] = 0
+    end
+
+    if isNewFaction then
+      info = ReputationGuide:getFactionInfoForNewFaction(info)
+      hasNewFaction = true
+    else
+      info = ReputationGuide:getFactionInfo(info)
+    end
+
+    changes[#changes + 1] = {
+      factionID = factionID,
+      change = newValue,
+      isNewFaction = isNewFaction,
+      info = info
+    }
   end
 
+  -- A new faction can index more factions, take a full snapshot then (rare).
   if hasNewFaction then
     ReputationGuide:TakeReputationSnapshot()
-  else
-    ReputationGuide._repSnapshot = baseline
   end
 
   return changes

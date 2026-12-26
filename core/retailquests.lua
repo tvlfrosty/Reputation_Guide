@@ -13,7 +13,6 @@ local addonName, vars = ...
 local REP = vars
 
 local BATCH = 500
-local LOAD_DELAY = 5 -- seconds after login before the BtWQuests modules are loaded
 local LOAD_INTERVAL = 0.5 -- seconds between two modules
 local SIDE_RESTRICTIONS = { [923] = "Horde", [924] = "Alliance" }
 local SKIPPED_FACTIONS = { [1168] = true } -- guild
@@ -493,6 +492,8 @@ local function ReadBtWQuests()
   end)
 end
 
+local btwLoadStarted
+
 local function LoadBtWModules()
   local modules = BtWModules()
   REP.BtWQuests.modules = #modules
@@ -503,16 +504,33 @@ local function LoadBtWModules()
       C_Timer.After(2, Next)
       return
     end
+    while modules[index] and IsAddOnLoaded and IsAddOnLoaded(modules[index]) do
+      index = index + 1
+    end
     local name = modules[index]
     if not name then
       ReadBtWQuests()
       return
     end
     index = index + 1
-    if not IsAddOnLoaded(name) then pcall(LoadAddOn, name) end
+    pcall(LoadAddOn, name)
     C_Timer.After(LOAD_INTERVAL, Next)
   end
   Next()
+end
+
+-- Lazily loads BtWQuests expansion modules on first need (reputation UI open, quest tooltip/lookup,
+-- API query, or /rep btwquests) instead of force-loading all expansion databases right after login.
+function REP:EnsureBtWQuestsLoaded()
+  if not REP.IsRetail or btwLoadStarted then return end
+  if not BtWAvailable() then
+    REP.BtWQuests.reason = "missing"
+    return
+  end
+
+  btwLoadStarted = true
+  REP.BtWQuests.loading = true
+  LoadBtWModules()
 end
 
 ---------------------------
@@ -526,8 +544,10 @@ function REP:InitRetailQuests()
   pcall(REP.RebuildRetailQuests, REP)
 
   if BtWAvailable() then
-    REP.BtWQuests.loading = true
-    C_Timer.After(LOAD_DELAY, LoadBtWModules)
+    if ReputationFrame and ReputationFrame.HookScript then
+      ReputationFrame:HookScript("OnShow", function() REP:EnsureBtWQuestsLoaded() end)
+      if ReputationFrame:IsVisible() then REP:EnsureBtWQuestsLoaded() end
+    end
   else
     REP.BtWQuests.reason = "missing"
   end
@@ -542,10 +562,13 @@ function REP:PrintBtWQuestsStatus()
     REP:Print(REP_TXT.btwQuests_retail)
   elseif status.active then
     REP:Print(string.format(REP_TXT.btwQuestsActive, tostring(status.version or "?"), status.quests or 0, status.used or 0, status.modules or 0))
-  elseif status.loading then
-    REP:Print(REP_TXT.btwQuestsLoading)
   else
-    REP:Print(REP_TXT.btwQuests_missing)
+    if not status.loading and BtWAvailable() then REP:EnsureBtWQuestsLoaded() end
+    if status.loading then
+      REP:Print(REP_TXT.btwQuestsLoading)
+    else
+      REP:Print(REP_TXT.btwQuests_missing)
+    end
   end
   if status.lastError then REP:Print("BtWQuests: "..tostring(status.lastError)) end
 end
