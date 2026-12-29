@@ -60,6 +60,7 @@ end
 
 -- For the addon API (core/api.lua): the sources of a quest, NPC or item (the same ones the tooltips show).
 function REP:GetIndexedSources(kind, id)
+  if kind == "quest" and REP.EnsureBtWQuestsLoaded then REP:EnsureBtWQuestsLoaded() end
   BuildIndex()
   id = tonumber(id)
   local index = (kind == "quest" and byQuest) or (kind == "npc" and byNpc) or (kind == "item" and byItem)
@@ -93,50 +94,74 @@ local function FormatRep(value)
   return string.format("%.1f", value)
 end
 
--- extra(source) returns an optional text after the amount (e.g. the number of items).
-local function AddSourceLines(tooltip, sources, extra, hideDone)
+local seenSources = {}
+local unitSourcesScratch = {}
+
+local function FormatItemExtra(source, itemID)
+  local count = source.items and source.items[itemID]
+  local text = count and count > 1 and string.format(REP_TXT.tooltipPerItems, count) or nil
+  if source.kind == "quest" then text = (text and text.." " or "")..REP_TXT.tooltipQuest end
+  return text
+end
+
+-- extra(source, extraArg) returns an optional text after the amount (e.g. the number of items).
+local function AddSourceLines(tooltip, sources, extra, hideDone, extraArg)
   if not sources or #sources == 0 then return false end
 
-  local shown, seen = 0, {}
-  for _, source in ipairs(sources) do
+  for k in pairs(seenSources) do seenSources[k] = nil end
+
+  local shown = 0
+  for i = 1, #sources do
+    if shown >= MAX_LINES then break end
+    local source = sources[i]
     local factionID = source.factionID
-    local key = tostring(factionID)..":"..tostring(source.rep)..":"..tostring(source.kind)
     local name = factionID and FactionName(factionID)
 
-    local skip = hideDone and source.kind == "quest" and source.repeatable == false and REP.IsQuestDone and REP:IsQuestDone(source.id, source.alsoIDs)
-    if name and not skip and not seen[key] and shown < MAX_LINES then
-      seen[key] = true
+    if name then
+      local key = tostring(factionID)..":"..tostring(source.rep)..":"..tostring(source.kind)
+      if not seenSources[key] then
+        local done = source.kind == "quest" and source.repeatable == false and REP.IsQuestDone and REP:IsQuestDone(source.id, source.alsoIDs) or false
+        if not (hideDone and done) then
+          seenSources[key] = true
 
-      if shown == 0 then tooltip:AddLine(REP_TXT.tooltipReputation, HEADER_COLOR[1], HEADER_COLOR[2], HEADER_COLOR[3]) end
-      shown = shown + 1
+          if shown == 0 then tooltip:AddLine(REP_TXT.tooltipReputation, HEADER_COLOR[1], HEADER_COLOR[2], HEADER_COLOR[3]) end
+          shown = shown + 1
 
-      local standing, standingType = REP:GetSourceStanding(factionID)
-      local active = not standing or (source.from and source.to and standing >= source.from and standing <= source.to)
-      local done = source.kind == "quest" and source.repeatable == false and REP.IsQuestDone and REP:IsQuestDone(source.id, source.alsoIDs)
+          local standing, standingType = REP:GetSourceStanding(factionID)
+          local active = not standing or (source.from and source.to and standing >= source.from and standing <= source.to)
 
-      local factor = REP.GetReputationFactor and REP:GetReputationFactor(REP.IsHuman, factionID) or 1
-      local amount = source.unknownRep and "+?" or "+"..FormatRep((tonumber(source.rep) or 0) * factor)
-      local more = extra and extra(source)
-      if more then amount = amount.." "..more end
+          local factor = REP.GetReputationFactor and REP:GetReputationFactor(REP.IsHuman, factionID) or 1
+          local amount = source.unknownRep and "+?" or "+"..FormatRep((tonumber(source.rep) or 0) * factor)
+          local more = extra and extra(source, extraArg)
+          if more then amount = amount.." "..more end
 
-      local note
-      if done then note = REP_TXT.tooltipDone
-      elseif not active then note = REP_TXT.tooltipNotNow
-      else note = UntilText(source, standingType) end
-      if note then amount = amount.." ("..note..")" end
+          local note
+          if done then note = REP_TXT.tooltipDone
+          elseif not active then note = REP_TXT.tooltipNotNow
+          else note = UntilText(source, standingType) end
+          if note then amount = amount.." ("..note..")" end
 
-      local color = (active and not done) and ACTIVE_COLOR or INACTIVE_COLOR
-      tooltip:AddDoubleLine("  "..name, amount, 1, 1, 1, color[1], color[2], color[3])
+          local color = (active and not done) and ACTIVE_COLOR or INACTIVE_COLOR
+          tooltip:AddDoubleLine("  "..name, amount, 1, 1, 1, color[1], color[2], color[3])
+        end
+      end
     end
   end
+
+  for k in pairs(seenSources) do seenSources[k] = nil end
 
   return shown > 0
 end
 
 local function AddQuestLines(tooltip, questID)
   if not Setting("ShowQuestTooltips") or not questID or IsSecret(questID) then return false end
+  if REP.EnsureBtWQuestsLoaded then REP:EnsureBtWQuestsLoaded() end
+  questID = tonumber(questID)
+  if not questID then return false end
   BuildIndex()
-  return AddSourceLines(tooltip, byQuest[tonumber(questID)])
+  local list = byQuest[questID]
+  if not list then return false end
+  return AddSourceLines(tooltip, list)
 end
 
 local function AddUnitLines(tooltip, guid, name)
@@ -147,30 +172,47 @@ local function AddUnitLines(tooltip, guid, name)
   if unitType ~= "Creature" and unitType ~= "Vehicle" then return false end
   npcID = tonumber(npcID)
 
-  local sources = {}
+  local mobs
   if showMobs then
     BuildIndex()
-    local mobs = byNpc[npcID]
+    mobs = npcID and byNpc[npcID] or nil
     if not mobs and useNames and type(name) == "string" and not IsSecret(name) then mobs = byName[name] end
-    for _, source in ipairs(mobs or {}) do sources[#sources + 1] = source end
   end
   -- Quest givers (QuestieDB): the reputation quests of this NPC the character hasn't done.
-  if showQuests and REP.QuestStarters then
-    for _, source in ipairs(REP.QuestStarters[npcID] or {}) do sources[#sources + 1] = source end
+  local starters = showQuests and npcID and REP.QuestStarters and REP.QuestStarters[npcID] or nil
+
+  if not mobs and not starters then return false end
+  if mobs and not starters then
+    return AddSourceLines(tooltip, mobs, nil, true)
   end
-  return AddSourceLines(tooltip, sources, nil, true)
+  if starters and not mobs then
+    return AddSourceLines(tooltip, starters, nil, true)
+  end
+
+  local count = 0
+  for i = 1, #mobs do
+    count = count + 1
+    unitSourcesScratch[count] = mobs[i]
+  end
+  for i = 1, #starters do
+    count = count + 1
+    unitSourcesScratch[count] = starters[i]
+  end
+  local result = AddSourceLines(tooltip, unitSourcesScratch, nil, true)
+  for i = 1, count do
+    unitSourcesScratch[i] = nil
+  end
+  return result
 end
 
 local function AddItemLines(tooltip, itemID)
   if not Setting("ShowItemTooltips") or not itemID or IsSecret(itemID) then return false end
   itemID = tonumber(itemID)
+  if not itemID then return false end
   BuildIndex()
-  return AddSourceLines(tooltip, byItem[itemID], function(source)
-    local count = source.items and source.items[itemID]
-    local text = count and count > 1 and string.format(REP_TXT.tooltipPerItems, count) or nil
-    if source.kind == "quest" then text = (text and text.." " or "")..REP_TXT.tooltipQuest end
-    return text
-  end, true)
+  local list = byItem[itemID]
+  if not list then return false end
+  return AddSourceLines(tooltip, list, FormatItemExtra, true, itemID)
 end
 
 ---------------------------

@@ -255,7 +255,7 @@ end
 
 -- Opens every collapsed header (Inactive too), calls read() and closes the opened headers again, so the factions
 -- inside collapsed headers count as well. Plain API calls on the reputation list, no Blizzard frames are touched.
-local function WithAllHeadersOpen(read)
+local function WithAllHeadersOpenInner(read)
   local expand, collapse = REP.Orig_ExpandFactionHeader, REP.Orig_CollapseFactionHeader
   local opened = {}
   if expand and collapse then
@@ -283,6 +283,10 @@ local function WithAllHeadersOpen(read)
     end
   end
   if ok then return a, b, c end
+end
+
+local function WithAllHeadersOpen(read)
+  return REP:RunWithSuppressedFactionUpdates(WithAllHeadersOpenInner, read)
 end
 
 -- Average completion of every discovered faction (also the ones in collapsed headers and Inactive), and how many
@@ -504,7 +508,10 @@ function REP:InitMinimapButton()
   end
 
   local events = CreateFrame("Frame")
-  events:SetScript("OnEvent", function() REP:UpdateMinimapButton() end)
+  events:SetScript("OnEvent", function()
+    if (REP._suppressFactionUpdates or 0) > 0 then return end
+    REP:UpdateMinimapButton()
+  end)
   REP:RegisterEventSafe(events, "UPDATE_FACTION")
   if REP.UseScrollBoxReputationUI then REP:RegisterEventSafe(events, "MAJOR_FACTION_RENOWN_LEVEL_CHANGED") end
 end

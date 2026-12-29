@@ -614,13 +614,17 @@ function REP:RefreshSortedReputationList()
 end
 
 local refreshPending
+local function OnRefreshTimer()
+  refreshPending = false
+  if listFrame and listFrame:IsVisible() then REP:RefreshSortedReputationList() end
+end
+
 local function RequestRefresh()
+  if (REP._suppressFactionUpdates or 0) > 0 then return end
+  if not listFrame or not listFrame:IsVisible() then return end
   if refreshPending then return end
   refreshPending = true
-  C_Timer.After(0.1, function()
-    refreshPending = false
-    if listFrame and listFrame:IsVisible() then REP:RefreshSortedReputationList() end
-  end)
+  C_Timer.After(0.1, OnRefreshTimer)
 end
 
 -- The default list selects the same faction (a plain API call, the default frames themselves aren't touched),
@@ -822,7 +826,7 @@ local function IsInactiveHeader(data)
 end
 
 -- Opens every collapsed header (also headers inside headers), except the one with the inactive factions.
-function REP:ExpandHeadersForSortedList()
+local function ExpandHeadersForSortedListInner()
   if not REP.Orig_ExpandFactionHeader then return end
   local profile = REP:GetCharacterProfile()
   local expanded = {}
@@ -849,13 +853,12 @@ function REP:ExpandHeadersForSortedList()
   end
 end
 
--- Closes the headers that were opened for the ordered list (the ones the player opened himself stay open).
-function REP:RestoreHeadersAfterSortedList()
-  local profile = REP:GetCharacterProfile()
-  local expanded = profile and profile.SortExpandedHeaders
-  if profile then profile.SortExpandedHeaders = nil end
-  if not expanded or not REP.Orig_CollapseFactionHeader then return end
+function REP:ExpandHeadersForSortedList()
+  REP:RunWithSuppressedFactionUpdates(ExpandHeadersForSortedListInner)
+end
 
+-- Closes the headers that were opened for the ordered list (the ones the player opened himself stay open).
+local function RestoreHeadersAfterSortedListInner(expanded)
   local collapse = {}
   for _, key in ipairs(expanded) do collapse[key] = true end
 
@@ -865,6 +868,15 @@ function REP:RestoreHeadersAfterSortedList()
       REP.Orig_CollapseFactionHeader(index)
     end
   end
+end
+
+function REP:RestoreHeadersAfterSortedList()
+  local profile = REP:GetCharacterProfile()
+  local expanded = profile and profile.SortExpandedHeaders
+  if profile then profile.SortExpandedHeaders = nil end
+  if not expanded or not REP.Orig_CollapseFactionHeader then return end
+
+  REP:RunWithSuppressedFactionUpdates(RestoreHeadersAfterSortedListInner, expanded)
 end
 
 function REP:InitSortedReputationList()

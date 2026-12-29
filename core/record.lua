@@ -347,19 +347,28 @@ local function OnItemUsed(itemID, spellID)
   recent.item = { item = itemID, spell = spellID, time = GetTime() }
 end
 
+function REP:UpdateSourceRecordingEvents()
+  local frame = REP.RecordFrame
+  if not frame then return end
+
+  if REP:IsRecordingSources() then
+    REP:RegisterEventSafe(frame, "QUEST_TURNED_IN")
+    REP:RegisterEventSafe(frame, "QUEST_COMPLETE")
+    -- Midnight (and later) no longer gives addons the combat log, the dead target is used there.
+    if CombatLogGetCurrentEventInfo and (REP.ExpansionIndex or 0) < 11 then
+      REP:RegisterEventSafe(frame, "COMBAT_LOG_EVENT_UNFILTERED")
+    end
+    REP:RegisterUnitEventSafe(frame, "UNIT_SPELLCAST_SUCCEEDED", "player")
+  else
+    frame:UnregisterAllEvents()
+  end
+end
+
 function REP:InitSourceRecording()
   if REP.RecordFrame then return end
 
   local frame = CreateFrame("Frame")
   REP.RecordFrame = frame
-
-  REP:RegisterEventSafe(frame, "QUEST_TURNED_IN")
-  REP:RegisterEventSafe(frame, "QUEST_COMPLETE")
-  -- Midnight (and later) no longer gives addons the combat log, the dead target is used there.
-  if CombatLogGetCurrentEventInfo and (REP.ExpansionIndex or 0) < 11 then
-    REP:RegisterEventSafe(frame, "COMBAT_LOG_EVENT_UNFILTERED")
-  end
-  REP:RegisterUnitEventSafe(frame, "UNIT_SPELLCAST_SUCCEEDED", "player")
 
   frame:SetScript("OnEvent", function(_, event, ...)
     if not REP:IsRecordingSources() then return end
@@ -384,14 +393,18 @@ function REP:InitSourceRecording()
     end
   end)
 
+  REP:UpdateSourceRecordingEvents()
+
   -- Clients without QUEST_TURNED_IN: the reward is taken in the quest frame.
   if GetQuestReward then
     hooksecurefunc("GetQuestReward", function()
+      if not REP:IsRecordingSources() then return end
       if pendingQuestID and pendingQuestID > 0 and not IsRecent(recent.quest) then OnQuestTurnedIn(pendingQuestID) end
     end)
   end
 
   local function OnUseContainerItem(bag, slot)
+    if not REP:IsRecordingSources() then return end
     local itemID = C_Container and C_Container.GetContainerItemID and C_Container.GetContainerItemID(bag, slot)
     if not itemID and GetContainerItemID then itemID = GetContainerItemID(bag, slot) end
     if itemID then OnItemUsed(itemID) end
@@ -407,6 +420,7 @@ end
 function REP:ToggleSourceRecording()
   if not REP_Data or not REP_Data.Global then return end
   REP_Data.Global.RecordSources = not REP:IsRecordingSources()
+  REP:UpdateSourceRecordingEvents()
 
   local state = REP:IsRecordingSources() and REP_TXT.recordOn or REP_TXT.recordOff
   REP:Print(REP.HELP_COLOUR..addonName..":|r "..state, true)

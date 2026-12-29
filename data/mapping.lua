@@ -285,7 +285,18 @@ function ReputationGuide:IndexFaction(factionData)
   end
 end
 
-function ReputationGuide:saveRepHeaders()
+function ReputationGuide:RunWithSuppressedFactionUpdates(func, ...)
+  ReputationGuide._suppressFactionUpdates = (ReputationGuide._suppressFactionUpdates or 0) + 1
+  local ok, a, b, c = pcall(func, ...)
+  ReputationGuide._suppressFactionUpdates = ReputationGuide._suppressFactionUpdates - 1
+  if not ok then
+    if geterrorhandler then geterrorhandler()(a) end
+    return
+  end
+  return a, b, c
+end
+
+local function SaveRepHeadersInner()
   local parse = true
   local collapsed = {}
   if not parse then
@@ -328,8 +339,11 @@ function ReputationGuide:saveRepHeaders()
   return collapsed
 end
 
-function ReputationGuide:restoreRepHeaders(collapsed)
-  if next(collapsed) == nil then return end
+function ReputationGuide:saveRepHeaders()
+  return ReputationGuide:RunWithSuppressedFactionUpdates(SaveRepHeadersInner) or {}
+end
+
+local function RestoreRepHeadersInner(collapsed)
   for i = ReputationGuide.Orig_GetNumFactions(), 1, -1 do
     local factionData = ReputationGuide:GetFactionDataByIndex(i)
     if (factionData.factionID == nil) then factionData.factionID = factionData.name	end
@@ -342,6 +356,11 @@ function ReputationGuide:restoreRepHeaders(collapsed)
       end
     end
   end
+end
+
+function ReputationGuide:restoreRepHeaders(collapsed)
+  if next(collapsed) == nil then return end
+  ReputationGuide:RunWithSuppressedFactionUpdates(RestoreRepHeadersInner, collapsed)
 end
 
 function ReputationGuide:getRepInfo(info)
@@ -529,44 +548,142 @@ function ReputationGuide:getFactionSession(info)
   return factions[info.factionID] and (factions[info.factionID].session + (info.change * ((info.negative and -1 or 1)))) or 0
 end
 
+-- Fast-path check for unchanged factions so UPDATE_FACTION doesn't run full getRepInfo()
+-- (~5-6 Blizzard API calls + string/table allocations) for all 400+ unchanged factions.
+local function IsFactionStandingUnchanged(factionID, oldInfo)
+  if oldInfo.isRenown then
+    if not ReputationGuide.UseScrollBoxReputationUI then return false end
+    if oldInfo.standingID == 9 then
+      if ReputationGuide.Orig_HasMaximumRenown(factionID) and ReputationGuide.Orig_IsFactionParagon(factionID) then
+        local currentValue, threshold, totalValue = ReputationGuide.Orig_GetFactionParagonInfo(factionID)
+        local cv = currentValue or 0
+        local tv = totalValue or 0
+        local th = threshold or 10000
+        local paragonLevel = (tv - (tv % th)) / th
+        return paragonLevel == oldInfo.paragon and mod(cv, th) == oldInfo.current and th == oldInfo.maximum
+      end
+      return false
+    elseif oldInfo.standingID == 10 then
+      local data = ReputationGuide.Orig_GetMajorFactionData(factionID)
+      if not data then return false end
+      local isCapped = ReputationGuide.Orig_HasMaximumRenown(factionID)
+      if isCapped and ReputationGuide.Orig_IsFactionParagon(factionID) then return false end
+      local current = isCapped and data.renownLevelThreshold or data.renownReputationEarned or 0
+      return data.renownLevel == oldInfo.renown
+        and current == oldInfo.current
+        and data.renownLevelThreshold == oldInfo.maximum
+    end
+    return false
+  end
+
+  if oldInfo.standingID == 9 then
+    if not (ReputationGuide.HasParagonAPI and ReputationGuide.Orig_GetFactionParagonInfo) then return false end
+    local currentValue, threshold, totalValue = ReputationGuide.Orig_GetFactionParagonInfo(factionID)
+    if currentValue == nil then return false end
+    local tv = totalValue or 0
+    local th = threshold or 10000
+    local paragonLevel = (tv - (tv % th)) / th
+    return paragonLevel == oldInfo.paragon and mod(currentValue, th) == oldInfo.current and th == oldInfo.maximum
+  end
+
+  if oldInfo.isFriend then
+    if not ReputationGuide.Orig_GetFriendshipReputation then return false end
+    local friendInfo = ReputationGuide.Orig_GetFriendshipReputation(factionID)
+    if not (friendInfo and friendInfo.friendshipFactionID and friendInfo.friendshipFactionID ~= 0) then return false end
+    if friendInfo.nextThreshold then
+      return not oldInfo.isCapped
+        and friendInfo.reactionThreshold == oldInfo.bottom
+        and friendInfo.nextThreshold == oldInfo.top
+        and (friendInfo.standing - friendInfo.reactionThreshold) == oldInfo.current
+    else
+      return oldInfo.isCapped
+        and friendInfo.reactionThreshold == oldInfo.bottom
+        and friendInfo.reactionThreshold == oldInfo.top
+        and oldInfo.current == 1
+        and oldInfo.maximum == 1
+    end
+  end
+
+  -- Standard reputation faction: read raw values without allocating Classic wrapper tables.
+  local reaction, bottom, top, currentStanding
+  if ReputationGuide.UseModernReputationUI then
+    local factionData = ReputationGuide.Orig_GetFactionDataByID(factionID)
+    if factionData then
+      reaction = factionData.reaction
+      bottom = factionData.currentReactionThreshold
+      top = factionData.nextReactionThreshold
+      currentStanding = factionData.currentStanding
+    end
+  else
+    local getByID = ReputationGuide.Orig_GetFactionDataByID or GetFactionInfoByID
+    if getByID then
+      _, _, reaction, bottom, top, currentStanding = getByID(factionID)
+    end
+  end
+
+  if oldInfo.standingID == nil then
+    return reaction == nil
+  end
+
+  if reaction == oldInfo.standingID
+    and bottom ~= nil and bottom == oldInfo.bottom
+    and top == oldInfo.top
+    and currentStanding ~= nil and (currentStanding - bottom) == oldInfo.current then
+    -- An Exalted faction can unlock its paragon track while currentStanding stays capped.
+    if reaction == 8 and ReputationGuide.HasParagonAPI and ReputationGuide.Orig_IsFactionParagon then
+      return not ReputationGuide.Orig_IsFactionParagon(factionID)
+    end
+    return true
+  end
+
+  return false
+end
+
+function ReputationGuide:UpdateFactionSnapshotEntry(factionID, oldInfo)
+  if IsFactionStandingUnchanged(factionID, oldInfo) then
+    return 0
+  end
+
+  -- OLD INFO
+  local oldBottom = oldInfo.bottom or 0
+  local oldTop = oldInfo.top or 0
+  local oldCurrent = oldInfo.current or 0
+  local oldAbsolute = oldBottom + oldCurrent
+  local oldStandingID = oldInfo.standingID or 0
+  local oldRenown = oldInfo.renown or 0
+  local oldParagon = oldInfo.paragon or 0
+  -- NEW INFO
+  local newInfo = ReputationGuide:getRepInfo(oldInfo) or {}
+  local newBottom = newInfo.bottom or 0
+  local newTop = newInfo.top or 0
+  local newCurrent = newInfo.current or 0
+  local newAbsolute = newBottom + newCurrent
+  local newStandingID = newInfo.standingID or 0
+  local newRenown = newInfo.renown or 0
+  local newParagon = newInfo.paragon or 0
+
+  local change = 0
+  local tierChanged = (oldStandingID ~= newStandingID) or (oldRenown ~= newRenown) or (oldParagon ~= newParagon)
+
+  if not tierChanged then
+    change = newAbsolute - oldAbsolute
+  else
+    if (newStandingID > oldStandingID) or (newRenown > oldRenown) or (newParagon > oldParagon) then
+      change = (oldTop - oldAbsolute) + newCurrent
+    else
+      change = -((oldAbsolute - oldBottom) + (newTop - newAbsolute))
+    end
+  end
+
+  return change or 0
+end
+
 function ReputationGuide:BuildReputationSnapshot()
   local snapshot = {}
 
   for factionID, faction in pairs(ReputationGuide.factions) do
     if faction.info then
-      -- OLD INFO
-      local oldInfo = faction.info
-      local oldBottom = oldInfo.bottom or 0
-      local oldTop = oldInfo.top or 0
-      local oldCurrent = oldInfo.current or 0
-      local oldAbsolute = oldBottom + oldCurrent
-      local oldStandingID = oldInfo.standingID or 0
-      local oldRenown = oldInfo.renown or 0
-      local oldParagon = oldInfo.paragon or 0
-      -- NEW INFO
-      local newInfo = ReputationGuide:getRepInfo(oldInfo) or {}
-      local newBottom = newInfo.bottom or 0
-      local newTop = newInfo.top or 0
-      local newCurrent = newInfo.current or 0
-      local newAbsolute = newBottom + newCurrent
-      local newStandingID = newInfo.standingID or 0
-      local newRenown = newInfo.renown or 0
-      local newParagon = newInfo.paragon or 0
-
-      local change = 0
-      local tierChanged = (oldStandingID ~= newStandingID) or (oldRenown ~= newRenown) or (oldParagon ~= newParagon)
-
-      if not tierChanged then
-        change = newAbsolute - oldAbsolute
-      else
-        if (newStandingID > oldStandingID) or (newRenown > oldRenown) or (newParagon > oldParagon) then
-          change = (oldTop - oldAbsolute) + newCurrent
-        else
-          change = -((oldAbsolute - oldBottom) + (newTop - newAbsolute))
-        end
-      end
-
-      snapshot[factionID] = change or 0
+      snapshot[factionID] = ReputationGuide:UpdateFactionSnapshotEntry(factionID, faction.info)
     end
   end
 
@@ -574,6 +691,22 @@ function ReputationGuide:BuildReputationSnapshot()
 end
 
 function ReputationGuide:TakeReputationSnapshot()
-  local snapshot = ReputationGuide:BuildReputationSnapshot()
-  self._repSnapshot = snapshot
+  local snapshot = self._repSnapshot
+  if not snapshot then
+    snapshot = {}
+    self._repSnapshot = snapshot
+  else
+    for factionID in pairs(snapshot) do
+      if not ReputationGuide.factions[factionID] then
+        snapshot[factionID] = nil
+      end
+    end
+  end
+
+  for factionID, faction in pairs(ReputationGuide.factions) do
+    if faction.info then
+      ReputationGuide:UpdateFactionSnapshotEntry(factionID, faction.info)
+      snapshot[factionID] = 0
+    end
+  end
 end
